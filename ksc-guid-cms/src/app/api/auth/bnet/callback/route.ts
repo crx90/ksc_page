@@ -57,7 +57,11 @@ export async function GET(req: NextRequest) {
     });
 
     if (!tokenRes.ok) {
-      dashboardUrl.searchParams.set('bnet_error', 'Token-Austausch bei Battle.net fehlgeschlagen.');
+      const tokenErrText = await tokenRes.text().catch(() => '');
+      dashboardUrl.searchParams.set(
+        'bnet_error',
+        `Token-Austausch fehlgeschlagen (${tokenRes.status}): ${tokenErrText.slice(0, 120)}`
+      );
       return NextResponse.redirect(dashboardUrl.toString());
     }
 
@@ -67,12 +71,15 @@ export async function GET(req: NextRequest) {
     const userInfoRes = await fetch('https://eu.api.blizzard.com/userinfo', {
       headers: { Authorization: `Bearer ${accessToken}` },
     });
-    const userInfo = userInfoRes.ok ? await userInfoRes.json() : {};
+    const userInfoRaw = await userInfoRes.text().catch(() => '');
+    let userInfo: any = {};
+    try {
+      userInfo = userInfoRaw ? JSON.parse(userInfoRaw) : {};
+    } catch {
+      userInfo = {};
+    }
+
     const battleTag: string | undefined = userInfo.battle_tag;
-    const bnetSub: string = String(userInfo.sub || battleTag || '').replace(
-      /[^a-zA-Z0-9_-]/g,
-      '_'
-    );
 
     const wowRes = await fetch(
       'https://eu.api.blizzard.com/profile/user/wow?namespace=profile-eu&locale=de_DE',
@@ -82,8 +89,16 @@ export async function GET(req: NextRequest) {
     );
 
     const parsedChars: Array<{ n: string; r: string; c: string; l: number }> = [];
+    let wowFallbackId = '';
+
     if (wowRes.ok) {
       const wowData = await wowRes.json();
+      const firstAccount = Array.isArray(wowData.wow_accounts)
+        ? wowData.wow_accounts[0]
+        : undefined;
+      const firstChar = firstAccount?.characters?.[0];
+      wowFallbackId = String(firstAccount?.id || firstChar?.id || '');
+
       for (const acc of wowData.wow_accounts || []) {
         for (const c of (acc.characters || []) as BnetCharacter[]) {
           parsedChars.push({
@@ -96,6 +111,9 @@ export async function GET(req: NextRequest) {
       }
     }
 
+    const rawId = userInfo.sub || battleTag || (wowFallbackId ? `wow_${wowFallbackId}` : '');
+    const bnetSub: string = String(rawId).replace(/[^a-zA-Z0-9_-]/g, '_');
+
     parsedChars.sort((a, b) => b.l - a.l);
     const compactChars: typeof parsedChars = [];
     for (const ch of parsedChars) {
@@ -104,17 +122,16 @@ export async function GET(req: NextRequest) {
       compactChars.push(ch);
     }
 
-    // --- Robuster Supabase-Block mit sauberer Fehlerausgabe ---
-    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-    const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-
     if (!bnetSub) {
       dashboardUrl.searchParams.set(
         'bnet_error',
-        'Battle.net hat keine Account-ID (sub/battle_tag) geliefert.'
+        `userinfo Status ${userInfoRes.status} (ok=${userInfoRes.ok}) ohne sub/battle_tag; Fallback fehlgeschlagen. Body: ${userInfoRaw.slice(0, 120)}`
       );
       return NextResponse.redirect(dashboardUrl.toString());
     }
+
+    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
 
     if (!supabaseUrl || !serviceRoleKey) {
       dashboardUrl.searchParams.set(
@@ -140,7 +157,6 @@ export async function GET(req: NextRequest) {
         },
       });
 
-    // Fehler bei createUser nur abbrechen, wenn es kein "bereits vorhanden"-Fehler ist
     if (
       createError &&
       !createError.message.toLowerCase().includes('already') &&
