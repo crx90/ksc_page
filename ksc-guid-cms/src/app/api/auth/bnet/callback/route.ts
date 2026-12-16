@@ -46,17 +46,47 @@ async function checkCharacterGuildOfficer(
   if (!realmSlug || !charName) return false;
   const encodedRealm = encodeURIComponent(realmSlug.toLowerCase());
   const encodedChar = encodeURIComponent(charName.toLowerCase());
-  const url = `https://eu.api.blizzard.com/profile/wow/character/${encodedRealm}/${encodedChar}?namespace=profile-eu&locale=de_DE`;
+  const headers = { Authorization: `Bearer ${accessToken}` };
 
   try {
-    const res = await fetch(url, {
-      headers: { Authorization: `Bearer ${accessToken}` },
-      cache: 'no-store',
+    const charUrl = `https://eu.api.blizzard.com/profile/wow/character/${encodedRealm}/${encodedChar}?namespace=profile-eu&locale=de_DE`;
+    const charRes = await fetch(charUrl, { headers, cache: 'no-store' });
+
+    if (charRes.ok) {
+      const charProfile = await charRes.json();
+      if (charProfile?.guild) {
+        console.log('[BNET_GUILD_CHECK]', {
+          char: `${charName}-${realmSlug}`,
+          guild: charProfile.guild,
+        });
+        if (isTargetGuildOfficer(charProfile.guild)) {
+          return true;
+        }
+      }
+    }
+
+    const guildUrl = `https://eu.api.blizzard.com/profile/wow/character/${encodedRealm}/${encodedChar}/guild?namespace=profile-eu&locale=de_DE`;
+    const guildRes = await fetch(guildUrl, { headers, cache: 'no-store' });
+    if (guildRes.ok) {
+      const guildPayload = await guildRes.json();
+      const guildObj = guildPayload?.guild || guildPayload;
+      if (guildObj) {
+        console.log('[BNET_GUILD_ENDPOINT_CHECK]', {
+          char: `${charName}-${realmSlug}`,
+          guild: guildObj,
+        });
+        if (isTargetGuildOfficer(guildObj)) {
+          return true;
+        }
+      }
+    }
+
+    return false;
+  } catch (err) {
+    console.log('[BNET_GUILD_CHECK_ERR]', {
+      char: `${charName}-${realmSlug}`,
+      error: String(err),
     });
-    if (!res.ok) return false;
-    const charProfile = await res.json();
-    return isTargetGuildOfficer(charProfile?.guild);
-  } catch {
     return false;
   }
 }
@@ -157,9 +187,7 @@ export async function GET(req: NextRequest) {
 
     parsedChars.sort((a, b) => b.l - a.l);
 
-    const candidatesToCheck = parsedChars
-      .filter((ch) => ch.l >= 70)
-      .slice(0, 12);
+    const candidatesToCheck = parsedChars.slice(0, 20);
 
     let hasGuildOfficerRank = false;
     for (const ch of candidatesToCheck) {
