@@ -12,6 +12,7 @@ import {
   Save,
   CalendarPlus,
   Inbox,
+  Gamepad2,
 } from 'lucide-react';
 
 const WOW_CLASSES = [
@@ -29,6 +30,21 @@ const WOW_CLASSES = [
   'Hexenmeister',
   'Krieger',
 ];
+
+interface BnetCharOption {
+  name: string;
+  realm: string;
+  wow_class: string;
+  level?: number;
+}
+
+function readCookie(name: string): string | null {
+  if (typeof document === 'undefined') return null;
+  const match = document.cookie
+    .split('; ')
+    .find((row) => row.startsWith(`${name}=`));
+  return match ? decodeURIComponent(match.split('=')[1]) : null;
+}
 
 export default function Dashboard() {
   const [user, setUser] = useState<any>(null);
@@ -53,9 +69,26 @@ export default function Dashboard() {
     spec_role: 'Ranged DPS',
     is_main: false,
   });
+  const [bnetChars, setBnetChars] = useState<BnetCharOption[]>([]);
   const [msg, setMsg] = useState('');
 
   useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const bnetErr = params.get('bnet_error');
+    if (bnetErr) {
+      flash(`Battle.net: ${bnetErr}`);
+    }
+
+    const rawChars = readCookie('bnet_chars');
+    if (rawChars) {
+      try {
+        const parsed = JSON.parse(rawChars);
+        if (Array.isArray(parsed)) setBnetChars(parsed);
+      } catch {
+        // ungültiges Cookie ignorieren
+      }
+    }
+
     supabase.auth.getUser().then(({ data }) => {
       if (data.user) {
         setUser(data.user);
@@ -65,7 +98,18 @@ export default function Dashboard() {
   }, []);
 
   async function loadDashboard(uid: string) {
-    const { data: prof } = await supabase.from('profiles').select('*').eq('id', uid).single();
+    const { data: prof } = await supabase
+      .from('profiles')
+      .select('*')
+      .eq('id', uid)
+      .single();
+
+    const cookieTag = readCookie('bnet_battletag');
+    if (prof && cookieTag && !prof.battletag) {
+      await supabase.from('profiles').update({ battletag: cookieTag }).eq('id', uid);
+      prof.battletag = cookieTag;
+    }
+
     setProfile(prof);
 
     const { data: c } = await supabase
@@ -108,6 +152,28 @@ export default function Dashboard() {
     }
   }
 
+  function connectBattleNet() {
+    const target = user?.id
+      ? `/api/auth/bnet/login?userId=${encodeURIComponent(user.id)}`
+      : '/api/auth/bnet/login';
+    window.location.href = target;
+  }
+
+  function applyBnetCharacter(selectedName: string) {
+    const found = bnetChars.find((c) => c.name === selectedName);
+    if (!found) return;
+    const matchedClass = WOW_CLASSES.find(
+      (cls) => cls.toLowerCase() === found.wow_class.toLowerCase()
+    );
+    setNewChar((prev) => ({
+      ...prev,
+      name: found.name,
+      realm: found.realm || prev.realm,
+      wow_class: matchedClass || prev.wow_class,
+      version: 'Retail',
+    }));
+  }
+
   async function saveProfile(e: React.FormEvent) {
     e.preventDefault();
     await supabase
@@ -148,7 +214,7 @@ export default function Dashboard() {
 
   function flash(text: string) {
     setMsg(text);
-    setTimeout(() => setMsg(''), 3000);
+    setTimeout(() => setMsg(''), 4000);
   }
 
   if (!user) {
@@ -193,6 +259,15 @@ export default function Dashboard() {
               Registrieren
             </button>
           </div>
+          <div className="pt-3 border-t border-slate-800">
+            <button
+              type="button"
+              onClick={connectBattleNet}
+              className="w-full py-2.5 rounded-lg bg-blue-600/20 border border-blue-400/50 text-blue-200 hover:bg-blue-600/30 font-semibold text-xs inline-flex items-center justify-center gap-2 transition"
+            >
+              <Gamepad2 className="w-4 h-4" /> Battle.net-Daten vorab laden
+            </button>
+          </div>
         </div>
       </div>
     );
@@ -224,12 +299,21 @@ export default function Dashboard() {
               </p>
             </div>
           </div>
-          <button
-            onClick={() => supabase.auth.signOut().then(() => setUser(null))}
-            className="px-4 py-2 rounded-lg bg-slate-900 border border-slate-700 text-xs text-slate-300 hover:text-white"
-          >
-            Abmelden
-          </button>
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={connectBattleNet}
+              className="px-4 py-2 rounded-lg bg-blue-600/20 border border-blue-400/50 text-blue-200 hover:bg-blue-600/30 text-xs font-bold inline-flex items-center gap-2 transition"
+            >
+              <Gamepad2 className="w-4 h-4" /> Battle.net verknüpfen
+            </button>
+            <button
+              onClick={() => supabase.auth.signOut().then(() => setUser(null))}
+              className="px-4 py-2 rounded-lg bg-slate-900 border border-slate-700 text-xs text-slate-300 hover:text-white"
+            >
+              Abmelden
+            </button>
+          </div>
         </div>
 
         {msg && (
@@ -286,7 +370,29 @@ export default function Dashboard() {
 
         {/* Retail & Forever Charaktere */}
         <div className="p-6 rounded-xl bg-[#0b1121] border border-slate-800 space-y-5">
-          <h2 className="text-base font-bold text-cyan-400">Meine Retail & Forever Charaktere</h2>
+          <div className="flex flex-wrap justify-between items-center gap-3">
+            <h2 className="text-base font-bold text-cyan-400">
+              Meine Retail & Forever Charaktere
+            </h2>
+
+            {bnetChars.length > 0 && (
+              <select
+                defaultValue=""
+                onChange={(e) => applyBnetCharacter(e.target.value)}
+                className="p-2 rounded-lg bg-[#060913] border border-blue-400/50 text-blue-200 text-xs"
+              >
+                <option value="" disabled>
+                  Charakter aus Battle.net übernehmen…
+                </option>
+                {bnetChars.map((bc, idx) => (
+                  <option key={`${bc.name}-${bc.realm}-${idx}`} value={bc.name}>
+                    {bc.name} ({bc.realm} • {bc.wow_class}
+                    {bc.level ? ` • Lv.${bc.level}` : ''})
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
 
           <form
             onSubmit={addCharacter}
