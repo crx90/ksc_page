@@ -9,10 +9,8 @@ interface BnetCharacter {
   level?: number;
 }
 
-const OFFICER_IDENTIFIERS = [
-  // Trage hier deinen BattleTag (z. B. "Name#1234") oder deine bnetSub ein:
-  // 'Name#1234',
-].map((s) => s.toLowerCase());
+const TARGET_GUILD_NAME = 'karazhan schach club';
+const OFFICER_RANKS = new Set([0, 1]); // 0 = GM, 1 = Offizier
 
 function localizedName(
   val: string | { de_DE?: string; en_GB?: string } | undefined,
@@ -21,6 +19,45 @@ function localizedName(
   if (!val) return fallback;
   if (typeof val === 'string') return val;
   return val.de_DE || val.en_GB || fallback;
+}
+
+function isTargetGuildOfficer(guildData: any): boolean {
+  if (!guildData || typeof guildData !== 'object') return false;
+  const guildName = String(guildData.name || '').trim().toLowerCase();
+  if (guildName !== TARGET_GUILD_NAME) return false;
+
+  const rankNum = typeof guildData.rank === 'number' ? guildData.rank : Number(guildData.rank);
+  if (!Number.isNaN(rankNum) && OFFICER_RANKS.has(rankNum)) {
+    return true;
+  }
+
+  const rankLabel = String(
+    guildData.rank_name || guildData.rankName || guildData.title || ''
+  ).toLowerCase();
+  return rankLabel.includes('offizier') || rankLabel.includes('officer');
+}
+
+async function checkCharacterGuildOfficer(
+  accessToken: string,
+  realmSlug: string,
+  charName: string
+): Promise<boolean> {
+  if (!realmSlug || !charName) return false;
+  const encodedRealm = encodeURIComponent(realmSlug.toLowerCase());
+  const encodedChar = encodeURIComponent(charName.toLowerCase());
+  const url = `https://eu.api.blizzard.com/profile/wow/character/${encodedRealm}/${encodedChar}?namespace=profile-eu&locale=de_DE`;
+
+  try {
+    const res = await fetch(url, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+      cache: 'no-store',
+    });
+    if (!res.ok) return false;
+    const charProfile = await res.json();
+    return isTargetGuildOfficer(charProfile?.guild);
+  } catch {
+    return false;
+  }
 }
 
 export async function GET(req: NextRequest) {
@@ -93,7 +130,7 @@ export async function GET(req: NextRequest) {
       }
     );
 
-    const parsedChars: Array<{ n: string; r: string; c: string; l: number }> = [];
+    const parsedChars: Array<{ n: string; r: string; slug: string; c: string; l: number }> = [];
     let wowFallbackId = '';
 
     if (wowRes.ok) {
@@ -109,6 +146,7 @@ export async function GET(req: NextRequest) {
           parsedChars.push({
             n: c.name,
             r: localizedName(c.realm?.name, c.realm?.slug || 'Blackmoore'),
+            slug: c.realm?.slug || 'blackmoore',
             c: localizedName(c.playable_class?.name, 'Magier'),
             l: c.level || 0,
           });
@@ -116,12 +154,32 @@ export async function GET(req: NextRequest) {
       }
     }
 
+    parsedChars.sort((a, b) => b.l - a.l);
+
+    // Nur die höchsten Charaktere (z. B. ab Level 70 oder Top 12) auf Gilde & Offiziersrang prüfen
+    const candidatesToCheck = parsedChars
+      .filter((ch) => ch.l >= 70)
+      .slice(0, 12);
+
+    let hasGuildOfficerRank = false;
+    for (const ch of candidatesToCheck) {
+      const isOfficerChar = await checkCharacterGuildOfficer(
+        accessToken,
+        ch.slug,
+        ch.n
+      );
+      if (isOfficerChar) {
+        hasGuildOfficerRank = true;
+        break;
+      }
+    }
+
     const rawId = userInfo.sub || battleTag || (wowFallbackId ? `wow_${wowFallbackId}` : '');
     const bnetSub: string = String(rawId).replace(/[^a-zA-Z0-9_-]/g, '_');
 
-    parsedChars.sort((a, b) => b.l - a.l);
-    const compactChars: typeof parsedChars = [];
-    for (const ch of parsedChars) {
+    const cookieChars = parsedChars.map(({ n, r, c, l }) => ({ n, r, c, l }));
+    const compactChars: typeof cookieChars = [];
+    for (const ch of cookieChars) {
       const candidate = [...compactChars, ch];
       if (encodeURIComponent(JSON.stringify(candidate)).length > 3400) break;
       compactChars.push(ch);
@@ -208,18 +266,14 @@ export async function GET(req: NextRequest) {
           ? existingProfile.username
           : battleTag || bnetSub;
 
-      const matchesOfficerList = OFFICER_IDENTIFIERS.some(
-        (id) =>
-          (battleTag && battleTag.toLowerCase() === id) ||
-          (bnetSub && bnetSub.toLowerCase() === id)
-      );
-
       const finalRole =
-        existingProfile?.role === 'admin' || existingProfile?.role === 'officer'
-          ? existingProfile.role
-          : matchesOfficerList
+        existingProfile?.role === 'admin'
+          ? 'admin'
+          : hasGuildOfficerRank
             ? 'officer'
-            : existingProfile?.role || 'member';
+            : existingProfile?.role === 'officer'
+              ? 'officer'
+              : 'member';
 
       const { error: profileError } = await supabaseAdmin.from('profiles').upsert(
         [
