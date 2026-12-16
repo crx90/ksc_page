@@ -9,6 +9,7 @@ import {
   Calendar,
   Send,
   ExternalLink,
+  Trophy,
 } from 'lucide-react';
 
 interface CharacterItem {
@@ -29,11 +30,187 @@ interface RaidEventItem {
   difficulty: string;
 }
 
+interface AchievementKillItem {
+  title: string;
+  tier: string;
+  badge: string;
+}
+
 const DEFAULT_LINKS = {
   youtube_url: 'https://www.youtube.com',
   warcraftlogs_url: 'https://www.warcraftlogs.com',
   raiderio_url: 'https://raider.io',
 };
+
+const DEFAULT_CE_KILLS: AchievementKillItem[] = [
+  {
+    title: "Mythic: Ula'tek (The Venomous Abyss)",
+    tier: 'Midnight • Season 2',
+    badge: 'Cutting Edge',
+  },
+  {
+    title: 'Mythic: Midnight Season 1 Endboss',
+    tier: 'Midnight • Season 1',
+    badge: 'Cutting Edge',
+  },
+];
+
+const WOW_CLASS_COLORS: Record<string, { text: string; border: string; bg: string }> = {
+  todesritter: {
+    text: 'text-[#C41E3A]',
+    border: 'border-[#C41E3A]/40',
+    bg: 'bg-[#C41E3A]/10',
+  },
+  'death knight': {
+    text: 'text-[#C41E3A]',
+    border: 'border-[#C41E3A]/40',
+    bg: 'bg-[#C41E3A]/10',
+  },
+  dämonenjäger: {
+    text: 'text-[#A330C9]',
+    border: 'border-[#A330C9]/40',
+    bg: 'bg-[#A330C9]/10',
+  },
+  'demon hunter': {
+    text: 'text-[#A330C9]',
+    border: 'border-[#A330C9]/40',
+    bg: 'bg-[#A330C9]/10',
+  },
+  druide: {
+    text: 'text-[#FF7C0A]',
+    border: 'border-[#FF7C0A]/40',
+    bg: 'bg-[#FF7C0A]/10',
+  },
+  druid: {
+    text: 'text-[#FF7C0A]',
+    border: 'border-[#FF7C0A]/40',
+    bg: 'bg-[#FF7C0A]/10',
+  },
+  rufer: {
+    text: 'text-[#33937F]',
+    border: 'border-[#33937F]/40',
+    bg: 'bg-[#33937F]/10',
+  },
+  evoker: {
+    text: 'text-[#33937F]',
+    border: 'border-[#33937F]/40',
+    bg: 'bg-[#33937F]/10',
+  },
+  jäger: {
+    text: 'text-[#AAD372]',
+    border: 'border-[#AAD372]/40',
+    bg: 'bg-[#AAD372]/10',
+  },
+  hunter: {
+    text: 'text-[#AAD372]',
+    border: 'border-[#AAD372]/40',
+    bg: 'bg-[#AAD372]/10',
+  },
+  magier: {
+    text: 'text-[#3FC7EB]',
+    border: 'border-[#3FC7EB]/40',
+    bg: 'bg-[#3FC7EB]/10',
+  },
+  mage: {
+    text: 'text-[#3FC7EB]',
+    border: 'border-[#3FC7EB]/40',
+    bg: 'bg-[#3FC7EB]/10',
+  },
+  mönch: {
+    text: 'text-[#00FF98]',
+    border: 'border-[#00FF98]/40',
+    bg: 'bg-[#00FF98]/10',
+  },
+  monk: {
+    text: 'text-[#00FF98]',
+    border: 'border-[#00FF98]/40',
+    bg: 'bg-[#00FF98]/10',
+  },
+  paladin: {
+    text: 'text-[#F48CBA]',
+    border: 'border-[#F48CBA]/40',
+    bg: 'bg-[#F48CBA]/10',
+  },
+  priester: {
+    text: 'text-[#FFFFFF]',
+    border: 'border-slate-400/40',
+    bg: 'bg-white/10',
+  },
+  priest: {
+    text: 'text-[#FFFFFF]',
+    border: 'border-slate-400/40',
+    bg: 'bg-white/10',
+  },
+  schurke: {
+    text: 'text-[#FFF468]',
+    border: 'border-[#FFF468]/40',
+    bg: 'bg-[#FFF468]/10',
+  },
+  rogue: {
+    text: 'text-[#FFF468]',
+    border: 'border-[#FFF468]/40',
+    bg: 'bg-[#FFF468]/10',
+  },
+  schamane: {
+    text: 'text-[#0070DD]',
+    border: 'border-[#0070DD]/40',
+    bg: 'bg-[#0070DD]/10',
+  },
+  shaman: {
+    text: 'text-[#0070DD]',
+    border: 'border-[#0070DD]/40',
+    bg: 'bg-[#0070DD]/10',
+  },
+  hexenmeister: {
+    text: 'text-[#8788EE]',
+    border: 'border-[#8788EE]/40',
+    bg: 'bg-[#8788EE]/10',
+  },
+  warlock: {
+    text: 'text-[#8788EE]',
+    border: 'border-[#8788EE]/40',
+    bg: 'bg-[#8788EE]/10',
+  },
+  krieger: {
+    text: 'text-[#C69B6D]',
+    border: 'border-[#C69B6D]/40',
+    bg: 'bg-[#C69B6D]/10',
+  },
+  warrior: {
+    text: 'text-[#C69B6D]',
+    border: 'border-[#C69B6D]/40',
+    bg: 'bg-[#C69B6D]/10',
+  },
+};
+
+function getClassStyle(wowClass?: string) {
+  const key = String(wowClass || '').trim().toLowerCase();
+  return (
+    WOW_CLASS_COLORS[key] || {
+      text: 'text-slate-200',
+      border: 'border-slate-700',
+      bg: 'bg-slate-800/40',
+    }
+  );
+}
+
+function getVersionBadgeStyle(version?: string) {
+  const normalized = String(version || '').trim().toLowerCase();
+  if (normalized === 'retail') {
+    return 'bg-sky-500/20 text-sky-300 border-sky-400/40';
+  }
+  if (normalized === 'forever') {
+    return 'bg-amber-500/20 text-amber-300 border-amber-400/40';
+  }
+  return 'bg-slate-700/40 text-slate-300 border-slate-600';
+}
+
+function getVersionOrder(version?: string): number {
+  const normalized = String(version || '').trim().toLowerCase();
+  if (normalized === 'retail') return 0;
+  if (normalized === 'forever') return 1;
+  return 2;
+}
 
 export default function HomePage() {
   const [currentUser, setCurrentUser] = useState<any>(null);
@@ -44,6 +221,7 @@ export default function HomePage() {
   );
   const [raidTimes, setRaidTimes] = useState('Mi & So 19:30 – 22:30 Uhr');
   const [links, setLinks] = useState(DEFAULT_LINKS);
+  const [ceKills, setCeKills] = useState<AchievementKillItem[]>(DEFAULT_CE_KILLS);
 
   const [characters, setCharacters] = useState<CharacterItem[]>([]);
   const [events, setEvents] = useState<RaidEventItem[]>([]);
@@ -88,6 +266,17 @@ export default function HomePage() {
         warcraftlogs_url: map.warcraftlogs_url || DEFAULT_LINKS.warcraftlogs_url,
         raiderio_url: map.raiderio_url || DEFAULT_LINKS.raiderio_url,
       });
+
+      if (map.ce_kills) {
+        try {
+          const parsed = JSON.parse(map.ce_kills);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            setCeKills(parsed);
+          }
+        } catch {
+          // Fallback auf DEFAULT_CE_KILLS behalten
+        }
+      }
     }
 
     setCharacters(charRows || []);
@@ -151,10 +340,14 @@ export default function HomePage() {
     notify('Bewerbung erfolgreich abgesendet!');
   }
 
-  const filteredCharacters =
-    versionFilter === 'ALL'
-      ? characters
-      : characters.filter((c) => c.version === versionFilter);
+  const sortedAndFilteredCharacters = [...characters]
+    .filter((c) => (versionFilter === 'ALL' ? true : c.version === versionFilter))
+    .sort((a, b) => {
+      const vDiff = getVersionOrder(a.version) - getVersionOrder(b.version);
+      if (vDiff !== 0) return vDiff;
+      if (a.is_main !== b.is_main) return a.is_main ? -1 : 1;
+      return a.name.localeCompare(b.name, 'de');
+    });
 
   const headerLabel = currentUser
     ? currentProfile?.username ||
@@ -177,6 +370,12 @@ export default function HomePage() {
           </div>
 
           <nav className="flex items-center gap-3">
+            <a
+              href="#achievements"
+              className="text-xs text-slate-300 hover:text-cyan-300 px-2.5 py-1.5"
+            >
+              Erfolge
+            </a>
             <a
               href="#roster"
               className="text-xs text-slate-300 hover:text-cyan-300 px-2.5 py-1.5"
@@ -206,6 +405,7 @@ export default function HomePage() {
           </div>
         )}
 
+        {/* Hero & Quick Links */}
         <section className="p-8 rounded-2xl bg-[#0b1121] border border-slate-800 space-y-6">
           <div className="space-y-2">
             <p className="text-xs uppercase tracking-widest text-cyan-400 font-mono">
@@ -254,10 +454,40 @@ export default function HomePage() {
           </div>
         </section>
 
+        {/* Erfolgte Kills / Cutting Edge */}
+        <section id="achievements" className="space-y-4">
+          <div className="flex items-center justify-between">
+            <h2 className="text-xl font-extrabold text-white flex items-center gap-2">
+              <Trophy className="w-5 h-5 text-amber-400" /> Erreichte Raid-Erfolge & Kills
+            </h2>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {ceKills.map((kill, idx) => (
+              <div
+                key={`${kill.title}-${idx}`}
+                className="p-5 rounded-xl bg-[#0b1121] border border-amber-500/30 flex items-center justify-between gap-4"
+              >
+                <div className="space-y-1">
+                  <p className="text-xs font-mono text-amber-300/90 uppercase tracking-wider">
+                    {kill.tier}
+                  </p>
+                  <h3 className="text-base font-bold text-white">{kill.title}</h3>
+                </div>
+                <span className="shrink-0 text-xs px-3 py-1 rounded-full bg-amber-500/20 text-amber-300 border border-amber-400/40 font-mono font-bold">
+                  {kill.badge}
+                </span>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        {/* Gilden-Roster (sortiert nach Retail -> Forever, farbig markiert + Klassenfarben) */}
         <section id="roster" className="space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <h2 className="text-xl font-extrabold text-white flex items-center gap-2">
-              <Users className="w-5 h-5 text-cyan-400" /> Gilden-Roster ({filteredCharacters.length})
+              <Users className="w-5 h-5 text-cyan-400" /> Gilden-Roster (
+              {sortedAndFilteredCharacters.length})
             </h2>
 
             <div className="flex gap-2">
@@ -279,32 +509,57 @@ export default function HomePage() {
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {filteredCharacters.map((c) => (
-              <div
-                key={c.id}
-                className="p-4 rounded-xl bg-[#0b1121] border border-slate-800 space-y-1.5"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-bold text-white text-sm">{c.name}</span>
-                  {c.is_main && (
-                    <span className="text-[10px] px-2 py-0.5 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-400/30 font-mono font-bold">
-                      MAIN
+            {sortedAndFilteredCharacters.map((c) => {
+              const clsStyle = getClassStyle(c.wow_class);
+              const verStyle = getVersionBadgeStyle(c.version);
+
+              return (
+                <div
+                  key={c.id}
+                  className={`p-4 rounded-xl bg-[#0b1121] border ${clsStyle.border} space-y-2`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className={`font-extrabold text-sm ${clsStyle.text}`}>
+                      {c.name}
                     </span>
+
+                    <div className="flex items-center gap-1.5">
+                      <span
+                        className={`text-[10px] px-2 py-0.5 rounded border font-mono font-bold ${verStyle}`}
+                      >
+                        {c.version}
+                      </span>
+                      {c.is_main && (
+                        <span className="text-[10px] px-2 py-0.5 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-400/30 font-mono font-bold">
+                          MAIN
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <span
+                      className={`px-2 py-0.5 rounded font-semibold ${clsStyle.bg} ${clsStyle.text}`}
+                    >
+                      {c.wow_class}
+                    </span>
+                    <span className="text-slate-400">
+                      • {c.spec_role} – {c.realm}
+                    </span>
+                  </div>
+
+                  {c.profiles?.username && (
+                    <p className="text-[11px] text-slate-500">
+                      Spieler: {c.profiles.username}
+                    </p>
                   )}
                 </div>
-                <p className="text-xs text-slate-400">
-                  {c.version} • {c.wow_class} • {c.spec_role} – {c.realm}
-                </p>
-                {c.profiles?.username && (
-                  <p className="text-[11px] text-slate-500">
-                    Spieler: {c.profiles.username}
-                  </p>
-                )}
-              </div>
-            ))}
+              );
+            })}
           </div>
         </section>
 
+        {/* Bewerbungsformular */}
         <section
           id="apply"
           className="p-6 md:p-8 rounded-2xl bg-[#0b1121] border border-slate-800 space-y-4"
