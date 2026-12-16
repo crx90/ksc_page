@@ -13,6 +13,7 @@ import {
   CalendarPlus,
   Inbox,
   Gamepad2,
+  Users,
 } from 'lucide-react';
 
 const WOW_CLASSES = [
@@ -56,9 +57,17 @@ export default function Dashboard() {
   const [user, setUser] = useState<any>(null);
   const [profile, setProfile] = useState<any>(null);
   const [chars, setChars] = useState<any[]>([]);
+  const [allRosterChars, setAllRosterChars] = useState<any[]>([]);
   const [apps, setApps] = useState<any[]>([]);
+
   const [cmsAbout, setCmsAbout] = useState('');
   const [cmsRaidTimes, setCmsRaidTimes] = useState('');
+  const [cmsLinks, setCmsLinks] = useState({
+    youtube_url: 'https://www.youtube.com',
+    warcraftlogs_url: 'https://www.warcraftlogs.com',
+    raiderio_url: 'https://raider.io',
+  });
+
   const [newEvent, setNewEvent] = useState({
     title: 'Mythic Progress Raid',
     raid_date: '',
@@ -161,20 +170,33 @@ export default function Dashboard() {
     setChars(c || []);
 
     if (prof?.role === 'officer' || prof?.role === 'admin') {
-      const { data: a } = await supabase
-        .from('applications')
-        .select('*')
-        .order('created_at', { ascending: false });
-      setApps(a || []);
+      const [{ data: a }, { data: cmsData }, { data: rosterData }] =
+        await Promise.all([
+          supabase.from('applications').select('*').order('created_at', { ascending: false }),
+          supabase.from('guild_cms').select('*'),
+          supabase
+            .from('characters')
+            .select('*, profiles(username)')
+            .order('is_main', { ascending: false })
+            .order('name', { ascending: true }),
+        ]);
 
-      const { data: cmsData } = await supabase.from('guild_cms').select('*');
+      setApps(a || []);
+      setAllRosterChars(rosterData || []);
+
       if (cmsData) {
         const map = Object.fromEntries(cmsData.map((r) => [r.key, r.value]));
         setCmsAbout(map.about_text || '');
         setCmsRaidTimes(map.raid_times || '');
+        setCmsLinks({
+          youtube_url: map.youtube_url || 'https://www.youtube.com',
+          warcraftlogs_url: map.warcraftlogs_url || 'https://www.warcraftlogs.com',
+          raiderio_url: map.raiderio_url || 'https://raider.io',
+        });
       }
     } else {
       setApps([]);
+      setAllRosterChars([]);
     }
   }
 
@@ -244,12 +266,18 @@ export default function Dashboard() {
 
   async function deleteCharacter(charId: string) {
     if (!user) return;
-    const { error } = await supabase
+    const { data: deletedRows, error } = await supabase
       .from('characters')
       .delete()
-      .eq('id', charId);
+      .eq('id', charId)
+      .select('id');
+
     if (error) {
       flash(`Löschen fehlgeschlagen: ${error.message}`);
+      return;
+    }
+    if (!deletedRows || deletedRows.length === 0) {
+      flash('Charakter wurde nicht gelöscht (fehlende Berechtigung/Policy in Supabase).');
       return;
     }
     await loadDashboard(user.id);
@@ -258,15 +286,21 @@ export default function Dashboard() {
 
   async function saveCms(e: React.FormEvent) {
     e.preventDefault();
-    const { error } = await supabase.from('guild_cms').upsert([
-      { key: 'about_text', value: cmsAbout },
-      { key: 'raid_times', value: cmsRaidTimes },
-    ]);
+    const { error } = await supabase.from('guild_cms').upsert(
+      [
+        { key: 'about_text', value: cmsAbout },
+        { key: 'raid_times', value: cmsRaidTimes },
+        { key: 'youtube_url', value: cmsLinks.youtube_url.trim() },
+        { key: 'warcraftlogs_url', value: cmsLinks.warcraftlogs_url.trim() },
+        { key: 'raiderio_url', value: cmsLinks.raiderio_url.trim() },
+      ],
+      { onConflict: 'key' }
+    );
     if (error) {
       flash(`CMS-Fehler: ${error.message}`);
       return;
     }
-    flash('Startseiten-Inhalte aktualisiert!');
+    flash('Startseiten-Texte und Links aktualisiert!');
   }
 
   async function createRaidEvent(e: React.FormEvent) {
@@ -328,7 +362,6 @@ export default function Dashboard() {
   return (
     <div className="min-h-screen bg-[#060913] text-slate-100 p-6 md:p-10">
       <div className="max-w-5xl mx-auto space-y-8">
-        {/* Topbar */}
         <div className="flex flex-wrap justify-between items-center gap-4 pb-6 border-b border-slate-800">
           <div className="flex items-center gap-4">
             <Link
@@ -378,7 +411,6 @@ export default function Dashboard() {
           </div>
         )}
 
-        {/* Profil bearbeiten */}
         {profile && (
           <form
             onSubmit={saveProfile}
@@ -424,7 +456,6 @@ export default function Dashboard() {
           </form>
         )}
 
-        {/* Retail & Forever Charaktere */}
         <div className="p-6 rounded-xl bg-[#0b1121] border border-slate-800 space-y-5">
           <div className="flex flex-wrap justify-between items-center gap-3">
             <h2 className="text-base font-bold text-cyan-400">
@@ -547,36 +578,75 @@ export default function Dashboard() {
           </div>
         </div>
 
-        {/* Offiziers- & Admin-Bereich */}
         {isOfficer && (
           <div className="space-y-6 pt-4 border-t border-cyan-500/20">
             <h2 className="text-lg font-extrabold text-cyan-400 flex items-center gap-2">
               <ShieldCheck className="w-5 h-5" /> Offiziers- & CMS-Verwaltung
             </h2>
 
-            {/* Startseiten-CMS */}
             <form
               onSubmit={saveCms}
               className="p-6 rounded-xl bg-[#0b1121] border border-slate-800 space-y-4"
             >
-              <h3 className="text-base font-bold text-white">Startseiten-Texte bearbeiten</h3>
-              <div>
-                <label className="text-xs text-slate-400 block mb-1">Über Uns (Hero-Text)</label>
-                <textarea
-                  rows={2}
-                  value={cmsAbout}
-                  onChange={(e) => setCmsAbout(e.target.value)}
-                  className="w-full p-2.5 rounded-lg bg-[#060913] border border-slate-700 text-sm"
-                />
+              <h3 className="text-base font-bold text-white">
+                Startseiten-Texte & Externe Links (YouTube, Warcraft Logs, Raider.IO)
+              </h3>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label className="text-xs text-slate-400 block mb-1">Über Uns (Hero-Text)</label>
+                  <textarea
+                    rows={2}
+                    value={cmsAbout}
+                    onChange={(e) => setCmsAbout(e.target.value)}
+                    className="w-full p-2.5 rounded-lg bg-[#060913] border border-slate-700 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs text-slate-400 block mb-1">Raidzeiten</label>
+                  <input
+                    value={cmsRaidTimes}
+                    onChange={(e) => setCmsRaidTimes(e.target.value)}
+                    className="w-full p-2.5 rounded-lg bg-[#060913] border border-slate-700 text-sm"
+                  />
+                </div>
               </div>
-              <div>
-                <label className="text-xs text-slate-400 block mb-1">Raidzeiten</label>
-                <input
-                  value={cmsRaidTimes}
-                  onChange={(e) => setCmsRaidTimes(e.target.value)}
-                  className="w-full p-2.5 rounded-lg bg-[#060913] border border-slate-700 text-sm"
-                />
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div>
+                  <label className="text-xs text-slate-400 block mb-1">YouTube-Link</label>
+                  <input
+                    type="url"
+                    value={cmsLinks.youtube_url}
+                    onChange={(e) =>
+                      setCmsLinks({ ...cmsLinks, youtube_url: e.target.value })
+                    }
+                    className="w-full p-2.5 rounded-lg bg-[#060913] border border-slate-700 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs text-slate-400 block mb-1">Warcraft Logs-Link</label>
+                  <input
+                    type="url"
+                    value={cmsLinks.warcraftlogs_url}
+                    onChange={(e) =>
+                      setCmsLinks({ ...cmsLinks, warcraftlogs_url: e.target.value })
+                    }
+                    className="w-full p-2.5 rounded-lg bg-[#060913] border border-slate-700 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs text-slate-400 block mb-1">Raider.IO-Link</label>
+                  <input
+                    type="url"
+                    value={cmsLinks.raiderio_url}
+                    onChange={(e) =>
+                      setCmsLinks({ ...cmsLinks, raiderio_url: e.target.value })
+                    }
+                    className="w-full p-2.5 rounded-lg bg-[#060913] border border-slate-700 text-sm"
+                  />
+                </div>
               </div>
+
               <button
                 type="submit"
                 className="px-4 py-2 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-xs transition"
@@ -585,7 +655,37 @@ export default function Dashboard() {
               </button>
             </form>
 
-            {/* Raid-Termin anlegen */}
+            {/* Gesamtes Roster verwalten / löschen */}
+            <div className="p-6 rounded-xl bg-[#0b1121] border border-slate-800 space-y-3">
+              <h3 className="text-base font-bold text-white flex items-center gap-2">
+                <Users className="w-4 h-4 text-cyan-400" /> Roster verwalten ({allRosterChars.length})
+              </h3>
+              <div className="space-y-2">
+                {allRosterChars.map((c) => (
+                  <div
+                    key={c.id}
+                    className="flex items-center justify-between p-3 rounded-lg bg-[#060913] border border-slate-800"
+                  >
+                    <div>
+                      <span className="font-bold text-white text-sm">{c.name}</span>
+                      <span className="text-xs text-slate-400 ml-2">
+                        {c.version} • {c.wow_class} ({c.spec_role}) – {c.realm}
+                        {c.profiles?.username ? ` • Spieler: ${c.profiles.username}` : ''}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => deleteCharacter(c.id)}
+                      className="p-2 text-slate-500 hover:text-red-400 transition"
+                      title="Charakter aus Roster löschen"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+
             <form
               onSubmit={createRaidEvent}
               className="p-6 rounded-xl bg-[#0b1121] border border-slate-800 space-y-4"
@@ -618,7 +718,6 @@ export default function Dashboard() {
               </div>
             </form>
 
-            {/* Bewerbungs-Postfach */}
             <div className="p-6 rounded-xl bg-[#0b1121] border border-slate-800 space-y-4">
               <h3 className="text-base font-bold text-white flex items-center gap-2">
                 <Inbox className="w-4 h-4 text-cyan-400" /> Bewerbungs-Postfach ({apps.length})
