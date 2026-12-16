@@ -1,15 +1,59 @@
 'use client';
+
 import { useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabase';
+import Link from 'next/link';
+import {
+  ArrowLeft,
+  User,
+  ShieldCheck,
+  Plus,
+  Trash2,
+  Save,
+  CalendarPlus,
+  Inbox,
+} from 'lucide-react';
+
+const WOW_CLASSES = [
+  'Todesritter',
+  'Dämonenjäger',
+  'Druide',
+  'Rufer',
+  'Jäger',
+  'Magier',
+  'Mönch',
+  'Paladin',
+  'Priester',
+  'Schurke',
+  'Schamane',
+  'Hexenmeister',
+  'Krieger',
+];
 
 export default function Dashboard() {
   const [user, setUser] = useState<any>(null);
   const [profile, setProfile] = useState<any>(null);
   const [chars, setChars] = useState<any[]>([]);
   const [apps, setApps] = useState<any[]>([]);
+  const [cmsAbout, setCmsAbout] = useState('');
+  const [cmsRaidTimes, setCmsRaidTimes] = useState('');
+  const [newEvent, setNewEvent] = useState({
+    title: 'Mythic Progress Raid',
+    raid_date: '',
+    difficulty: 'Mythic',
+  });
+
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [newChar, setNewChar] = useState({ name: '', realm: 'Blackmoore', version: 'Retail', wow_class: 'Krieger', spec_role: 'Melee DPS', is_main: false });
+  const [newChar, setNewChar] = useState({
+    name: '',
+    realm: 'Blackmoore',
+    version: 'Retail',
+    wow_class: 'Magier',
+    spec_role: 'Ranged DPS',
+    is_main: false,
+  });
+  const [msg, setMsg] = useState('');
 
   useEffect(() => {
     supabase.auth.getUser().then(({ data }) => {
@@ -23,11 +67,27 @@ export default function Dashboard() {
   async function loadDashboard(uid: string) {
     const { data: prof } = await supabase.from('profiles').select('*').eq('id', uid).single();
     setProfile(prof);
-    const { data: c } = await supabase.from('characters').select('*').eq('user_id', uid);
+
+    const { data: c } = await supabase
+      .from('characters')
+      .select('*')
+      .eq('user_id', uid)
+      .order('is_main', { ascending: false });
     setChars(c || []);
+
     if (prof?.role === 'officer' || prof?.role === 'admin') {
-      const { data: a } = await supabase.from('applications').select('*').order('created_at', { ascending: false });
+      const { data: a } = await supabase
+        .from('applications')
+        .select('*')
+        .order('created_at', { ascending: false });
       setApps(a || []);
+
+      const { data: cmsData } = await supabase.from('guild_cms').select('*');
+      if (cmsData) {
+        const map = Object.fromEntries(cmsData.map((r) => [r.key, r.value]));
+        setCmsAbout(map.about_text || '');
+        setCmsRaidTimes(map.raid_times || '');
+      }
     }
   }
 
@@ -39,85 +99,396 @@ export default function Dashboard() {
     if (error) return alert(error.message);
     if (data.user) {
       if (isSignUp) {
-        await supabase.from('profiles').insert([{ id: data.user.id, username: email.split('@')[0] }]);
+        await supabase
+          .from('profiles')
+          .insert([{ id: data.user.id, username: email.split('@')[0] }]);
       }
       setUser(data.user);
       loadDashboard(data.user.id);
     }
   }
 
+  async function saveProfile(e: React.FormEvent) {
+    e.preventDefault();
+    await supabase
+      .from('profiles')
+      .update({
+        username: profile.username,
+        battletag: profile.battletag,
+        discord_tag: profile.discord_tag,
+      })
+      .eq('id', user.id);
+    flash('Profil gespeichert!');
+  }
+
   async function addCharacter(e: React.FormEvent) {
     e.preventDefault();
     await supabase.from('characters').insert([{ ...newChar, user_id: user.id }]);
+    setNewChar({ ...newChar, name: '', is_main: false });
     loadDashboard(user.id);
+    flash('Charakter hinzugefügt!');
+  }
+
+  async function saveCms(e: React.FormEvent) {
+    e.preventDefault();
+    await supabase.from('guild_cms').upsert([
+      { key: 'about_text', value: cmsAbout },
+      { key: 'raid_times', value: cmsRaidTimes },
+    ]);
+    flash('Startseiten-Inhalte aktualisiert!');
+  }
+
+  async function createRaidEvent(e: React.FormEvent) {
+    e.preventDefault();
+    if (!newEvent.raid_date) return;
+    await supabase.from('raid_events').insert([newEvent]);
+    setNewEvent({ title: 'Mythic Progress Raid', raid_date: '', difficulty: 'Mythic' });
+    flash('Raid-Termin veröffentlicht!');
+  }
+
+  function flash(text: string) {
+    setMsg(text);
+    setTimeout(() => setMsg(''), 3000);
   }
 
   if (!user) {
     return (
-      <div className="min-h-screen bg-[#070b14] text-white flex items-center justify-center p-6">
-        <div className="w-full max-w-md p-8 rounded-xl bg-[#0d1424] border border-cyan-500/30 space-y-4">
-          <h1 className="text-2xl font-bold text-cyan-400">KSC Mitglieder-Login</h1>
-          <input type="email" placeholder="E-Mail" className="w-full p-3 rounded bg-slate-900 border border-slate-700" onChange={(e) => setEmail(e.target.value)} />
-          <input type="password" placeholder="Passwort" className="w-full p-3 rounded bg-slate-900 border border-slate-700" onChange={(e) => setPassword(e.target.value)} />
-          <div className="flex gap-3">
-            <button onClick={() => handleAuth(false)} className="flex-1 py-2.5 rounded bg-cyan-500 text-slate-950 font-bold">Login</button>
-            <button onClick={() => handleAuth(true)} className="flex-1 py-2.5 rounded border border-cyan-500/50 text-cyan-300">Registrieren</button>
+      <div className="min-h-screen bg-[#060913] text-white flex items-center justify-center p-6">
+        <div className="w-full max-w-md p-8 rounded-2xl bg-[#0b1121] border border-cyan-500/30 shadow-[0_0_40px_rgba(6,182,212,0.12)] space-y-5">
+          <Link
+            href="/"
+            className="inline-flex items-center gap-1.5 text-xs text-slate-400 hover:text-cyan-400"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" /> Zurück zur Gildenseite
+          </Link>
+          <div>
+            <h1 className="text-2xl font-extrabold text-white">KSC Mitglieder-Portal</h1>
+            <p className="text-xs text-slate-400 mt-1">
+              Melde dich an, um deine Retail- & Forever-Charaktere zu verwalten.
+            </p>
+          </div>
+          <input
+            type="email"
+            placeholder="E-Mail-Adresse"
+            className="w-full p-3 rounded-lg bg-[#060913] border border-slate-700 text-sm"
+            onChange={(e) => setEmail(e.target.value)}
+          />
+          <input
+            type="password"
+            placeholder="Passwort (mind. 6 Zeichen)"
+            className="w-full p-3 rounded-lg bg-[#060913] border border-slate-700 text-sm"
+            onChange={(e) => setPassword(e.target.value)}
+          />
+          <div className="flex gap-3 pt-2">
+            <button
+              onClick={() => handleAuth(false)}
+              className="flex-1 py-3 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-sm"
+            >
+              Login
+            </button>
+            <button
+              onClick={() => handleAuth(true)}
+              className="flex-1 py-3 rounded-lg border border-cyan-500/50 text-cyan-300 hover:bg-cyan-500/10 font-bold text-sm"
+            >
+              Registrieren
+            </button>
           </div>
         </div>
       </div>
     );
   }
 
+  const isOfficer = profile?.role === 'officer' || profile?.role === 'admin';
+
   return (
-    <div className="min-h-screen bg-[#070b14] text-slate-100 p-8">
+    <div className="min-h-screen bg-[#060913] text-slate-100 p-6 md:p-10">
       <div className="max-w-5xl mx-auto space-y-8">
-        <div className="flex justify-between items-center">
-          <h1 className="text-2xl font-bold text-cyan-400">Willkommen, {profile?.username} ({profile?.role})</h1>
-          <button onClick={() => supabase.auth.signOut().then(() => setUser(null))} className="text-sm text-slate-400 hover:text-white">Logout</button>
+        {/* Topbar */}
+        <div className="flex flex-wrap justify-between items-center gap-4 pb-6 border-b border-slate-800">
+          <div className="flex items-center gap-4">
+            <Link
+              href="/"
+              className="p-2 rounded-lg bg-slate-900 border border-slate-800 hover:border-cyan-400/50 text-slate-300"
+            >
+              <ArrowLeft className="w-4 h-4" />
+            </Link>
+            <div>
+              <h1 className="text-xl font-extrabold text-white flex items-center gap-2">
+                {profile?.username}
+                <span className="text-[11px] uppercase px-2 py-0.5 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-400/30 font-mono">
+                  {profile?.role}
+                </span>
+              </h1>
+              <p className="text-xs text-slate-400">
+                Karazhan Schach Club • Profil- & Charakterverwaltung
+              </p>
+            </div>
+          </div>
+          <button
+            onClick={() => supabase.auth.signOut().then(() => setUser(null))}
+            className="px-4 py-2 rounded-lg bg-slate-900 border border-slate-700 text-xs text-slate-300 hover:text-white"
+          >
+            Abmelden
+          </button>
         </div>
 
-        {/* Charaktere verwalten */}
-        <div className="p-6 rounded-xl bg-[#0d1424] border border-slate-800 space-y-4">
-          <h2 className="text-lg font-bold">Meine Retail & Forever Charaktere</h2>
-          <form onSubmit={addCharacter} className="grid grid-cols-1 md:grid-cols-5 gap-3">
-            <input required placeholder="Charaktername" className="p-2 rounded bg-slate-900 border border-slate-700" onChange={(e) => setNewChar({ ...newChar, name: e.target.value })} />
-            <select className="p-2 rounded bg-slate-900 border border-slate-700" onChange={(e) => setNewChar({ ...newChar, version: e.target.value })}>
+        {msg && (
+          <div className="p-3 rounded-lg bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-sm font-semibold">
+            {msg}
+          </div>
+        )}
+
+        {/* Profil bearbeiten */}
+        {profile && (
+          <form
+            onSubmit={saveProfile}
+            className="p-6 rounded-xl bg-[#0b1121] border border-slate-800 space-y-4"
+          >
+            <h2 className="text-base font-bold text-cyan-400 flex items-center gap-2">
+              <User className="w-4 h-4" /> Mein Gildenprofil
+            </h2>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div>
+                <label className="text-xs text-slate-400 block mb-1">Anzeigename</label>
+                <input
+                  value={profile.username || ''}
+                  onChange={(e) => setProfile({ ...profile, username: e.target.value })}
+                  className="w-full p-2.5 rounded-lg bg-[#060913] border border-slate-700 text-sm"
+                />
+              </div>
+              <div>
+                <label className="text-xs text-slate-400 block mb-1">BattleTag</label>
+                <input
+                  placeholder="Name#1234"
+                  value={profile.battletag || ''}
+                  onChange={(e) => setProfile({ ...profile, battletag: e.target.value })}
+                  className="w-full p-2.5 rounded-lg bg-[#060913] border border-slate-700 text-sm"
+                />
+              </div>
+              <div>
+                <label className="text-xs text-slate-400 block mb-1">Discord-Name</label>
+                <input
+                  placeholder="@username"
+                  value={profile.discord_tag || ''}
+                  onChange={(e) => setProfile({ ...profile, discord_tag: e.target.value })}
+                  className="w-full p-2.5 rounded-lg bg-[#060913] border border-slate-700 text-sm"
+                />
+              </div>
+            </div>
+            <button
+              type="submit"
+              className="px-4 py-2 rounded-lg bg-cyan-500/20 border border-cyan-400/50 text-cyan-300 hover:bg-cyan-500 hover:text-slate-950 text-xs font-bold inline-flex items-center gap-2 transition"
+            >
+              <Save className="w-3.5 h-3.5" /> Profil speichern
+            </button>
+          </form>
+        )}
+
+        {/* Retail & Forever Charaktere */}
+        <div className="p-6 rounded-xl bg-[#0b1121] border border-slate-800 space-y-5">
+          <h2 className="text-base font-bold text-cyan-400">Meine Retail & Forever Charaktere</h2>
+
+          <form
+            onSubmit={addCharacter}
+            className="grid grid-cols-1 md:grid-cols-6 gap-3 items-center"
+          >
+            <input
+              required
+              placeholder="Charaktername"
+              value={newChar.name}
+              className="p-2.5 rounded-lg bg-[#060913] border border-slate-700 text-sm"
+              onChange={(e) => setNewChar({ ...newChar, name: e.target.value })}
+            />
+            <input
+              placeholder="Realm (Blackmoore)"
+              value={newChar.realm}
+              className="p-2.5 rounded-lg bg-[#060913] border border-slate-700 text-sm"
+              onChange={(e) => setNewChar({ ...newChar, realm: e.target.value })}
+            />
+            <select
+              value={newChar.version}
+              className="p-2.5 rounded-lg bg-[#060913] border border-slate-700 text-sm"
+              onChange={(e) => setNewChar({ ...newChar, version: e.target.value })}
+            >
               <option value="Retail">Retail</option>
               <option value="Forever">Forever</option>
             </select>
-            <input required placeholder="Klasse" className="p-2 rounded bg-slate-900 border border-slate-700" onChange={(e) => setNewChar({ ...newChar, wow_class: e.target.value })} />
-            <select className="p-2 rounded bg-slate-900 border border-slate-700" onChange={(e) => setNewChar({ ...newChar, spec_role: e.target.value })}>
-              <option>Tank</option>
-              <option>Healer</option>
-              <option>Melee DPS</option>
-              <option>Ranged DPS</option>
+            <select
+              value={newChar.wow_class}
+              className="p-2.5 rounded-lg bg-[#060913] border border-slate-700 text-sm"
+              onChange={(e) => setNewChar({ ...newChar, wow_class: e.target.value })}
+            >
+              {WOW_CLASSES.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
             </select>
-            <button type="submit" className="py-2 px-4 rounded bg-cyan-500 text-slate-950 font-bold">Hinzufügen</button>
+            <select
+              value={newChar.spec_role}
+              className="p-2.5 rounded-lg bg-[#060913] border border-slate-700 text-sm"
+              onChange={(e) => setNewChar({ ...newChar, spec_role: e.target.value })}
+            >
+              <option value="Tank">Tank</option>
+              <option value="Healer">Healer</option>
+              <option value="Melee DPS">Melee DPS</option>
+              <option value="Ranged DPS">Ranged DPS</option>
+            </select>
+            <button
+              type="submit"
+              className="p-2.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-sm inline-flex items-center justify-center gap-1.5 transition"
+            >
+              <Plus className="w-4 h-4" /> Hinzufügen
+            </button>
+
+            <label className="md:col-span-6 flex items-center gap-2 text-xs text-slate-400 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={newChar.is_main}
+                onChange={(e) => setNewChar({ ...newChar, is_main: e.target.checked })}
+                className="rounded border-slate-700 bg-[#060913] text-cyan-500"
+              />
+              Als Main-Charakter markieren
+            </label>
           </form>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-4">
+          <div className="space-y-2">
             {chars.map((c) => (
-              <div key={c.id} className="p-3 rounded bg-slate-900/80 border border-slate-800 flex justify-between">
-                <span><strong>{c.name}</strong> ({c.version}) – {c.wow_class} / {c.spec_role}</span>
-                <button onClick={() => supabase.from('characters').delete().eq('id', c.id).then(() => loadDashboard(user.id))} className="text-xs text-red-400">Entfernen</button>
+              <div
+                key={c.id}
+                className="flex items-center justify-between p-3.5 rounded-lg bg-[#060913] border border-slate-800"
+              >
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="font-bold text-white text-sm">{c.name}</span>
+                    {c.is_main && (
+                      <span className="text-[10px] px-2 py-0.5 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-400/30 font-mono font-bold">
+                        MAIN
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs text-slate-400 mt-0.5">
+                    {c.version} • {c.wow_class} ({c.spec_role}) – {c.realm}
+                  </p>
+                </div>
+
+                <button
+                  onClick={() =>
+                    supabase
+                      .from('characters')
+                      .delete()
+                      .eq('id', c.id)
+                      .then(() => loadDashboard(user.id))
+                  }
+                  className="p-2 text-slate-500 hover:text-red-400 transition"
+                  title="Charakter löschen"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
               </div>
             ))}
           </div>
         </div>
 
-        {/* Offiziers-Postfach */}
-        {(profile?.role === 'officer' || profile?.role === 'admin') && (
-          <div className="p-6 rounded-xl bg-[#0d1424] border border-cyan-500/30 space-y-4">
-            <h2 className="text-lg font-bold text-cyan-400">Offiziers-Postfach: Eingegangene Bewerbungen</h2>
-            {apps.map((app) => (
-              <div key={app.id} className="p-4 rounded bg-slate-900 border border-slate-800">
-                <div className="flex justify-between">
-                  <span className="font-bold">{app.applicant_name} ({app.battletag})</span>
-                  <span className="text-xs text-cyan-400">{app.wow_class} • {app.spec_role}</span>
-                </div>
-                <p className="text-sm text-slate-400 mt-1">{app.experience}</p>
+        {/* Offiziers- & Admin-Bereich */}
+        {isOfficer && (
+          <div className="space-y-6 pt-4 border-t border-cyan-500/20">
+            <h2 className="text-lg font-extrabold text-cyan-400 flex items-center gap-2">
+              <ShieldCheck className="w-5 h-5" /> Offiziers- & CMS-Verwaltung
+            </h2>
+
+            {/* Startseiten-CMS */}
+            <form
+              onSubmit={saveCms}
+              className="p-6 rounded-xl bg-[#0b1121] border border-slate-800 space-y-4"
+            >
+              <h3 className="text-base font-bold text-white">Startseiten-Texte bearbeiten</h3>
+              <div>
+                <label className="text-xs text-slate-400 block mb-1">Über Uns (Hero-Text)</label>
+                <textarea
+                  rows={2}
+                  value={cmsAbout}
+                  onChange={(e) => setCmsAbout(e.target.value)}
+                  className="w-full p-2.5 rounded-lg bg-[#060913] border border-slate-700 text-sm"
+                />
               </div>
-            ))}
+              <div>
+                <label className="text-xs text-slate-400 block mb-1">Raidzeiten</label>
+                <input
+                  value={cmsRaidTimes}
+                  onChange={(e) => setCmsRaidTimes(e.target.value)}
+                  className="w-full p-2.5 rounded-lg bg-[#060913] border border-slate-700 text-sm"
+                />
+              </div>
+              <button
+                type="submit"
+                className="px-4 py-2 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-xs transition"
+              >
+                Änderungen live schalten
+              </button>
+            </form>
+
+            {/* Raid-Termin anlegen */}
+            <form
+              onSubmit={createRaidEvent}
+              className="p-6 rounded-xl bg-[#0b1121] border border-slate-800 space-y-4"
+            >
+              <h3 className="text-base font-bold text-white flex items-center gap-2">
+                <CalendarPlus className="w-4 h-4 text-cyan-400" /> Neuen Raid-Termin auf Startseite
+                eintragen
+              </h3>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                <input
+                  required
+                  placeholder="Titel (z.B. Mythic Progress)"
+                  value={newEvent.title}
+                  onChange={(e) => setNewEvent({ ...newEvent, title: e.target.value })}
+                  className="p-2.5 rounded-lg bg-[#060913] border border-slate-700 text-sm"
+                />
+                <input
+                  required
+                  type="datetime-local"
+                  value={newEvent.raid_date}
+                  onChange={(e) => setNewEvent({ ...newEvent, raid_date: e.target.value })}
+                  className="p-2.5 rounded-lg bg-[#060913] border border-slate-700 text-sm"
+                />
+                <button
+                  type="submit"
+                  className="p-2.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-sm transition"
+                >
+                  Termin speichern
+                </button>
+              </div>
+            </form>
+
+            {/* Bewerbungs-Postfach */}
+            <div className="p-6 rounded-xl bg-[#0b1121] border border-slate-800 space-y-4">
+              <h3 className="text-base font-bold text-white flex items-center gap-2">
+                <Inbox className="w-4 h-4 text-cyan-400" /> Bewerbungs-Postfach ({apps.length})
+              </h3>
+              {apps.length === 0 ? (
+                <p className="text-sm text-slate-400">Aktuell keine offenen Bewerbungen.</p>
+              ) : (
+                <div className="space-y-3">
+                  {apps.map((app) => (
+                    <div
+                      key={app.id}
+                      className="p-4 rounded-lg bg-[#060913] border border-slate-800 space-y-1.5"
+                    >
+                      <div className="flex flex-wrap justify-between items-center gap-2">
+                        <span className="font-bold text-white text-sm">
+                          {app.applicant_name} ({app.battletag})
+                        </span>
+                        <span className="text-xs font-mono text-cyan-400">
+                          {app.wow_class} • {app.spec_role}
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-300 leading-relaxed">{app.experience}</p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
         )}
       </div>
