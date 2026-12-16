@@ -69,7 +69,10 @@ export async function GET(req: NextRequest) {
     });
     const userInfo = userInfoRes.ok ? await userInfoRes.json() : {};
     const battleTag: string | undefined = userInfo.battle_tag;
-    const bnetSub: string = String(userInfo.sub || battleTag || '').replace(/[^a-zA-Z0-9_-]/g, '_');
+    const bnetSub: string = String(userInfo.sub || battleTag || '').replace(
+      /[^a-zA-Z0-9_-]/g,
+      '_'
+    );
 
     const wowRes = await fetch(
       'https://eu.api.blizzard.com/profile/user/wow?namespace=profile-eu&locale=de_DE',
@@ -97,17 +100,37 @@ export async function GET(req: NextRequest) {
     const compactChars: typeof parsedChars = [];
     for (const ch of parsedChars) {
       const candidate = [...compactChars, ch];
-      if (encodeURIComponent(JSON.stringify(candidate)).length > 3200) break;
+      if (encodeURIComponent(JSON.stringify(candidate)).length > 3400) break;
       compactChars.push(ch);
     }
 
+    // --- Robuster Supabase-Block mit sauberer Fehlerausgabe ---
     const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
     const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
 
-    if (bnetSub && supabaseUrl && serviceRoleKey) {
-      const supabaseAdmin = createClient(supabaseUrl, serviceRoleKey);
-      const syntheticEmail = `bnet_${bnetSub}@ksc.local`;
+    if (!bnetSub) {
+      dashboardUrl.searchParams.set(
+        'bnet_error',
+        'Battle.net hat keine Account-ID (sub/battle_tag) geliefert.'
+      );
+      return NextResponse.redirect(dashboardUrl.toString());
+    }
 
+    if (!supabaseUrl || !serviceRoleKey) {
+      dashboardUrl.searchParams.set(
+        'bnet_error',
+        'NEXT_PUBLIC_SUPABASE_URL oder SUPABASE_SERVICE_ROLE_KEY fehlt in Vercel.'
+      );
+      return NextResponse.redirect(dashboardUrl.toString());
+    }
+
+    const supabaseAdmin = createClient(supabaseUrl, serviceRoleKey, {
+      auth: { autoRefreshToken: false, persistSession: false },
+    });
+
+    const syntheticEmail = `bnet_${bnetSub}@ksc.local`;
+
+    const { data: createdData, error: createError } =
       await supabaseAdmin.auth.admin.createUser({
         email: syntheticEmail,
         email_confirm: true,
@@ -117,34 +140,71 @@ export async function GET(req: NextRequest) {
         },
       });
 
-      const { data: linkData } = await supabaseAdmin.auth.admin.generateLink({
+    // Fehler bei createUser nur abbrechen, wenn es kein "bereits vorhanden"-Fehler ist
+    if (
+      createError &&
+      !createError.message.toLowerCase().includes('already') &&
+      !createError.message.toLowerCase().includes('exists')
+    ) {
+      dashboardUrl.searchParams.set(
+        'bnet_error',
+        `Supabase User-Fehler: ${createError.message}`
+      );
+      return NextResponse.redirect(dashboardUrl.toString());
+    }
+
+    let userId = createdData?.user?.id;
+    if (!userId) {
+      const { data: usersPage, error: listError } =
+        await supabaseAdmin.auth.admin.listUsers({ page: 1, perPage: 200 });
+      if (listError) {
+        dashboardUrl.searchParams.set(
+          'bnet_error',
+          `Supabase User-Suche fehlgeschlagen: ${listError.message}`
+        );
+        return NextResponse.redirect(dashboardUrl.toString());
+      }
+      userId = usersPage?.users?.find((u) => u.email === syntheticEmail)?.id;
+    }
+
+    if (userId) {
+      const { error: profileError } = await supabaseAdmin.from('profiles').upsert(
+        [
+          {
+            id: userId,
+            username: battleTag || bnetSub,
+            battletag: battleTag || null,
+          },
+        ],
+        { onConflict: 'id' }
+      );
+
+      if (profileError) {
+        dashboardUrl.searchParams.set(
+          'bnet_error',
+          `Profil-Update fehlgeschlagen: ${profileError.message}`
+        );
+        return NextResponse.redirect(dashboardUrl.toString());
+      }
+    }
+
+    const { data: linkData, error: linkError } =
+      await supabaseAdmin.auth.admin.generateLink({
         type: 'magiclink',
         email: syntheticEmail,
       });
 
-      const emailOtp = linkData?.properties?.email_otp;
-      if (emailOtp) {
-        dashboardUrl.searchParams.set('bnet_email', syntheticEmail);
-        dashboardUrl.searchParams.set('bnet_otp', emailOtp);
-      }
-
-      const { data: usersPage } = await supabaseAdmin.auth.admin.listUsers();
-      const matchedUser = usersPage?.users?.find((u) => u.email === syntheticEmail);
-      if (matchedUser?.id) {
-        await supabaseAdmin
-          .from('profiles')
-          .upsert(
-            [
-              {
-                id: matchedUser.id,
-                username: battleTag || bnetSub,
-                battletag: battleTag || null,
-              },
-            ],
-            { onConflict: 'id' }
-          );
-      }
+    const emailOtp = linkData?.properties?.email_otp;
+    if (linkError || !emailOtp) {
+      dashboardUrl.searchParams.set(
+        'bnet_error',
+        linkError?.message || 'Kein Login-OTP von Supabase erhalten.'
+      );
+      return NextResponse.redirect(dashboardUrl.toString());
     }
+
+    dashboardUrl.searchParams.set('bnet_email', syntheticEmail);
+    dashboardUrl.searchParams.set('bnet_otp', emailOtp);
 
     const res = NextResponse.redirect(dashboardUrl.toString());
     res.cookies.delete('bnet_oauth_state');
@@ -159,7 +219,7 @@ export async function GET(req: NextRequest) {
       });
     }
 
-    res.cookies.set('bnet_chars', encodeURIComponent(JSON.stringify(compactChars)), {
+    res.cookies.set('bnet_chars', JSON.stringify(compactChars), {
       httpOnly: false,
       sameSite: 'lax',
       path: '/',
@@ -167,8 +227,11 @@ export async function GET(req: NextRequest) {
     });
 
     return res;
-  } catch {
-    dashboardUrl.searchParams.set('bnet_error', 'Fehler beim Abrufen der Battle.net-Daten.');
+  } catch (err: any) {
+    dashboardUrl.searchParams.set(
+      'bnet_error',
+      err?.message || 'Fehler beim Abrufen der Battle.net-Daten.'
+    );
     return NextResponse.redirect(dashboardUrl.toString());
   }
 }
