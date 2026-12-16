@@ -23,13 +23,6 @@ interface CharacterItem {
   profiles?: { username?: string | null } | null;
 }
 
-interface RaidEventItem {
-  id: string;
-  title: string;
-  raid_date: string;
-  difficulty: string;
-}
-
 interface AchievementKillItem {
   title: string;
   tier: string;
@@ -205,13 +198,6 @@ function getVersionBadgeStyle(version?: string) {
   return 'bg-slate-700/40 text-slate-300 border-slate-600';
 }
 
-function getVersionOrder(version?: string): number {
-  const normalized = String(version || '').trim().toLowerCase();
-  if (normalized === 'retail') return 0;
-  if (normalized === 'forever') return 1;
-  return 2;
-}
-
 export default function HomePage() {
   const [currentUser, setCurrentUser] = useState<any>(null);
   const [currentProfile, setCurrentProfile] = useState<any>(null);
@@ -224,8 +210,7 @@ export default function HomePage() {
   const [ceKills, setCeKills] = useState<AchievementKillItem[]>(DEFAULT_CE_KILLS);
 
   const [characters, setCharacters] = useState<CharacterItem[]>([]);
-  const [events, setEvents] = useState<RaidEventItem[]>([]);
-  const [versionFilter, setVersionFilter] = useState<'ALL' | 'Retail' | 'Forever'>('ALL');
+  const [activeTab, setActiveTab] = useState<'Retail' | 'Forever'>('Retail');
   const [statusMsg, setStatusMsg] = useState('');
 
   const [appForm, setAppForm] = useState({
@@ -243,19 +228,14 @@ export default function HomePage() {
   }
 
   async function loadPublicData() {
-    const [{ data: cmsRows }, { data: charRows }, { data: eventRows }] =
-      await Promise.all([
-        supabase.from('guild_cms').select('key, value'),
-        supabase
-          .from('characters')
-          .select('*, profiles(username)')
-          .order('is_main', { ascending: false })
-          .order('name', { ascending: true }),
-        supabase
-          .from('raid_events')
-          .select('*')
-          .order('raid_date', { ascending: true }),
-      ]);
+    const [{ data: cmsRows }, { data: charRows }] = await Promise.all([
+      supabase.from('guild_cms').select('key, value'),
+      supabase
+        .from('characters')
+        .select('*, profiles(username)')
+        .order('is_main', { ascending: false })
+        .order('name', { ascending: true }),
+    ]);
 
     if (cmsRows && cmsRows.length > 0) {
       const map = Object.fromEntries(cmsRows.map((r) => [r.key, r.value]));
@@ -274,13 +254,12 @@ export default function HomePage() {
             setCeKills(parsed);
           }
         } catch {
-          // Fallback auf DEFAULT_CE_KILLS behalten
+          // Fallback behalten
         }
       }
     }
 
     setCharacters(charRows || []);
-    setEvents(eventRows || []);
   }
 
   async function syncUser(uid?: string) {
@@ -340,11 +319,9 @@ export default function HomePage() {
     notify('Bewerbung erfolgreich abgesendet!');
   }
 
-  const sortedAndFilteredCharacters = [...characters]
-    .filter((c) => (versionFilter === 'ALL' ? true : c.version === versionFilter))
+  const filteredCharacters = characters
+    .filter((c) => c.version === activeTab)
     .sort((a, b) => {
-      const vDiff = getVersionOrder(a.version) - getVersionOrder(b.version);
-      if (vDiff !== 0) return vDiff;
       if (a.is_main !== b.is_main) return a.is_main ? -1 : 1;
       return a.name.localeCompare(b.name, 'de');
     });
@@ -405,7 +382,6 @@ export default function HomePage() {
           </div>
         )}
 
-        {/* Hero & Quick Links */}
         <section className="p-8 rounded-2xl bg-[#0b1121] border border-slate-800 space-y-6">
           <div className="space-y-2">
             <p className="text-xs uppercase tracking-widest text-cyan-400 font-mono">
@@ -454,13 +430,10 @@ export default function HomePage() {
           </div>
         </section>
 
-        {/* Erfolgte Kills / Cutting Edge */}
         <section id="achievements" className="space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="text-xl font-extrabold text-white flex items-center gap-2">
-              <Trophy className="w-5 h-5 text-amber-400" /> Erreichte Raid-Erfolge & Kills
-            </h2>
-          </div>
+          <h2 className="text-xl font-extrabold text-white flex items-center gap-2">
+            <Trophy className="w-5 h-5 text-amber-400" /> Erreichte Raid-Erfolge & Kills
+          </h2>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {ceKills.map((kill, idx) => (
@@ -482,34 +455,35 @@ export default function HomePage() {
           </div>
         </section>
 
-        {/* Gilden-Roster (sortiert nach Retail -> Forever, farbig markiert + Klassenfarben) */}
         <section id="roster" className="space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <h2 className="text-xl font-extrabold text-white flex items-center gap-2">
-              <Users className="w-5 h-5 text-cyan-400" /> Gilden-Roster (
-              {sortedAndFilteredCharacters.length})
+              <Users className="w-5 h-5 text-cyan-400" /> Gilden-Roster ({activeTab} •{' '}
+              {filteredCharacters.length})
             </h2>
 
             <div className="flex gap-2">
-              {(['ALL', 'Retail', 'Forever'] as const).map((tab) => (
+              {(['Retail', 'Forever'] as const).map((tab) => (
                 <button
                   key={tab}
                   type="button"
-                  onClick={() => setVersionFilter(tab)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition ${
-                    versionFilter === tab
-                      ? 'bg-cyan-500 text-slate-950 border-cyan-400'
+                  onClick={() => setActiveTab(tab)}
+                  className={`px-4 py-1.5 rounded-lg text-xs font-bold border transition ${
+                    activeTab === tab
+                      ? tab === 'Retail'
+                        ? 'bg-sky-500 text-slate-950 border-sky-400'
+                        : 'bg-amber-500 text-slate-950 border-amber-400'
                       : 'bg-[#0b1121] text-slate-300 border-slate-700 hover:border-cyan-400/40'
                   }`}
                 >
-                  {tab === 'ALL' ? 'Alle' : tab}
+                  {tab}
                 </button>
               ))}
             </div>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {sortedAndFilteredCharacters.map((c) => {
+            {filteredCharacters.map((c) => {
               const clsStyle = getClassStyle(c.wow_class);
               const verStyle = getVersionBadgeStyle(c.version);
 
@@ -559,7 +533,6 @@ export default function HomePage() {
           </div>
         </section>
 
-        {/* Bewerbungsformular */}
         <section
           id="apply"
           className="p-6 md:p-8 rounded-2xl bg-[#0b1121] border border-slate-800 space-y-4"
