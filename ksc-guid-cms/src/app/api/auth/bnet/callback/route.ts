@@ -9,6 +9,11 @@ interface BnetCharacter {
   level?: number;
 }
 
+const OFFICER_IDENTIFIERS = [
+  // Trage hier deinen BattleTag (z. B. "Name#1234") oder deine bnetSub ein:
+  // 'Name#1234',
+].map((s) => s.toLowerCase());
+
 function localizedName(
   val: string | { de_DE?: string; en_GB?: string } | undefined,
   fallback = ''
@@ -184,12 +189,45 @@ export async function GET(req: NextRequest) {
     }
 
     if (userId) {
+      const { data: existingProfile, error: readProfileError } = await supabaseAdmin
+        .from('profiles')
+        .select('username, role')
+        .eq('id', userId)
+        .maybeSingle();
+
+      if (readProfileError) {
+        dashboardUrl.searchParams.set(
+          'bnet_error',
+          `Profil-Abfrage fehlgeschlagen: ${readProfileError.message}`
+        );
+        return NextResponse.redirect(dashboardUrl.toString());
+      }
+
+      const finalUsername =
+        existingProfile?.username && existingProfile.username.trim().length > 0
+          ? existingProfile.username
+          : battleTag || bnetSub;
+
+      const matchesOfficerList = OFFICER_IDENTIFIERS.some(
+        (id) =>
+          (battleTag && battleTag.toLowerCase() === id) ||
+          (bnetSub && bnetSub.toLowerCase() === id)
+      );
+
+      const finalRole =
+        existingProfile?.role === 'admin' || existingProfile?.role === 'officer'
+          ? existingProfile.role
+          : matchesOfficerList
+            ? 'officer'
+            : existingProfile?.role || 'member';
+
       const { error: profileError } = await supabaseAdmin.from('profiles').upsert(
         [
           {
             id: userId,
-            username: battleTag || bnetSub,
+            username: finalUsername,
             battletag: battleTag || null,
+            role: finalRole,
           },
         ],
         { onConflict: 'id' }
