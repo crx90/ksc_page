@@ -223,25 +223,36 @@ export async function GET(req: NextRequest) {
 
     const battleTag: string | undefined = userInfo.battle_tag;
 
-    const wowRes = await fetch(
-      'https://eu.api.blizzard.com/profile/user/wow?namespace=profile-eu&locale=de_DE',
-      {
-        headers: { Authorization: `Bearer ${accessToken}` },
-      }
-    );
+    const [retailRes, foreverRes] = await Promise.all([
+      fetch(
+        'https://eu.api.blizzard.com/profile/user/wow?namespace=profile-eu&locale=de_DE',
+        { headers: { Authorization: `Bearer ${accessToken}` } }
+      ),
+      fetch(
+        'https://eu.api.blizzard.com/profile/user/wow?namespace=profile-forever-eu&locale=de_DE',
+        { headers: { Authorization: `Bearer ${accessToken}` } }
+      ).catch(() => null),
+    ]);
 
-    const parsedChars: Array<{ n: string; r: string; slug: string; c: string; l: number }> = [];
+    const parsedChars: Array<{
+      n: string;
+      r: string;
+      slug: string;
+      c: string;
+      l: number;
+      v: 'Retail' | 'Forever';
+    }> = [];
     let wowFallbackId = '';
 
-    if (wowRes.ok) {
-      const wowData = await wowRes.json();
-      const firstAccount = Array.isArray(wowData.wow_accounts)
-        ? wowData.wow_accounts[0]
+    if (retailRes.ok) {
+      const retailData = await retailRes.json();
+      const firstAccount = Array.isArray(retailData.wow_accounts)
+        ? retailData.wow_accounts[0]
         : undefined;
       const firstChar = firstAccount?.characters?.[0];
       wowFallbackId = String(firstAccount?.id || firstChar?.id || '');
 
-      for (const acc of wowData.wow_accounts || []) {
+      for (const acc of retailData.wow_accounts || []) {
         for (const c of (acc.characters || []) as BnetCharacter[]) {
           parsedChars.push({
             n: c.name,
@@ -249,17 +260,43 @@ export async function GET(req: NextRequest) {
             slug: c.realm?.slug || 'blackmoore',
             c: localizedName(c.playable_class?.name, 'Magier'),
             l: c.level || 0,
+            v: 'Retail',
           });
         }
       }
     }
 
-    parsedChars.sort((a, b) => b.l - a.l);
+    if (foreverRes && foreverRes.ok) {
+      const foreverData = await foreverRes.json();
+      if (!wowFallbackId) {
+        const firstAccount = Array.isArray(foreverData.wow_accounts)
+          ? foreverData.wow_accounts[0]
+          : undefined;
+        const firstChar = firstAccount?.characters?.[0];
+        wowFallbackId = String(firstAccount?.id || firstChar?.id || '');
+      }
 
-    const candidatesToCheck = parsedChars.slice(0, 20);
+      for (const acc of foreverData.wow_accounts || []) {
+        for (const c of (acc.characters || []) as any[]) {
+          parsedChars.push({
+            n: c.name,
+            r: localizedName(c.realm?.name, c.realm?.slug || c.surname || 'Forever'),
+            slug: c.realm?.slug || 'forever',
+            c: localizedName(c.playable_class?.name, 'Magier'),
+            l: c.level || 0,
+            v: 'Forever',
+          });
+        }
+      }
+    }
+
+    const retailCandidates = parsedChars
+      .filter((ch) => ch.v === 'Retail')
+      .sort((a, b) => b.l - a.l)
+      .slice(0, 20);
 
     let hasGuildOfficerRank = false;
-    for (const ch of candidatesToCheck) {
+    for (const ch of retailCandidates) {
       const isOfficerChar = await checkCharacterGuildOfficer(
         accessToken,
         clientId,
@@ -273,10 +310,12 @@ export async function GET(req: NextRequest) {
       }
     }
 
+    parsedChars.sort((a, b) => b.l - a.l);
+
     const rawId = userInfo.sub || battleTag || (wowFallbackId ? `wow_${wowFallbackId}` : '');
     const bnetSub: string = String(rawId).replace(/[^a-zA-Z0-9_-]/g, '_');
 
-    const cookieChars = parsedChars.map(({ n, r, c, l }) => ({ n, r, c, l }));
+    const cookieChars = parsedChars.map(({ n, r, c, l, v }) => ({ n, r, c, l, v }));
     const compactChars: typeof cookieChars = [];
     for (const ch of cookieChars) {
       const candidate = [...compactChars, ch];
