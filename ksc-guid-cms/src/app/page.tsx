@@ -5,21 +5,14 @@ import { supabase } from '@/lib/supabase';
 import Link from 'next/link';
 import {
   Swords,
-  Shield,
   Users,
   Calendar,
   Send,
   ExternalLink,
-  Trash2,
-  Star,
-  Link2,
-  Inbox,
-  Save,
 } from 'lucide-react';
 
 interface CharacterItem {
   id: string;
-  user_id?: string;
   name: string;
   realm: string;
   version: string;
@@ -34,16 +27,6 @@ interface RaidEventItem {
   title: string;
   raid_date: string;
   difficulty: string;
-}
-
-interface ApplicationItem {
-  id: string;
-  applicant_name: string;
-  battletag: string;
-  wow_class: string;
-  spec_role: string;
-  experience: string;
-  created_at?: string;
 }
 
 const DEFAULT_LINKS = {
@@ -64,7 +47,6 @@ export default function HomePage() {
 
   const [characters, setCharacters] = useState<CharacterItem[]>([]);
   const [events, setEvents] = useState<RaidEventItem[]>([]);
-  const [applications, setApplications] = useState<ApplicationItem[]>([]);
   const [versionFilter, setVersionFilter] = useState<'ALL' | 'Retail' | 'Forever'>('ALL');
   const [statusMsg, setStatusMsg] = useState('');
 
@@ -76,9 +58,6 @@ export default function HomePage() {
     experience: '',
   });
   const [submittingApp, setSubmittingApp] = useState(false);
-
-  const isOfficer =
-    currentProfile?.role === 'officer' || currentProfile?.role === 'admin';
 
   function notify(text: string) {
     setStatusMsg(text);
@@ -115,19 +94,10 @@ export default function HomePage() {
     setEvents(eventRows || []);
   }
 
-  async function loadOfficerData() {
-    const { data: appRows } = await supabase
-      .from('applications')
-      .select('*')
-      .order('created_at', { ascending: false });
-    setApplications(appRows || []);
-  }
-
   async function syncUser(uid?: string) {
     if (!uid) {
       setCurrentUser(null);
       setCurrentProfile(null);
-      setApplications([]);
       return;
     }
 
@@ -135,15 +105,9 @@ export default function HomePage() {
       .from('profiles')
       .select('id, username, battletag, role')
       .eq('id', uid)
-      .single();
+      .maybeSingle();
 
     setCurrentProfile(prof || null);
-
-    if (prof?.role === 'officer' || prof?.role === 'admin') {
-      loadOfficerData();
-    } else {
-      setApplications([]);
-    }
   }
 
   useEffect(() => {
@@ -166,67 +130,6 @@ export default function HomePage() {
     };
   }, []);
 
-  async function handleSaveCms(e: React.FormEvent) {
-    e.preventDefault();
-    if (!isOfficer) return;
-
-    const { error } = await supabase.from('guild_cms').upsert([
-      { key: 'about_text', value: aboutText },
-      { key: 'raid_times', value: raidTimes },
-      { key: 'youtube_url', value: links.youtube_url.trim() },
-      { key: 'warcraftlogs_url', value: links.warcraftlogs_url.trim() },
-      { key: 'raiderio_url', value: links.raiderio_url.trim() },
-    ]);
-
-    if (error) {
-      notify(`CMS-Fehler: ${error.message}`);
-      return;
-    }
-    notify('CMS-Texte und Links gespeichert!');
-  }
-
-  async function handleToggleMain(charItem: CharacterItem) {
-    if (!isOfficer) return;
-    const { error } = await supabase
-      .from('characters')
-      .update({ is_main: !charItem.is_main })
-      .eq('id', charItem.id);
-    if (error) {
-      notify(`Fehler beim Aktualisieren: ${error.message}`);
-      return;
-    }
-    loadPublicData();
-    notify(`Main-Status für ${charItem.name} aktualisiert.`);
-  }
-
-  async function handleRoleChange(charId: string, specRole: string) {
-    if (!isOfficer) return;
-    const { error } = await supabase
-      .from('characters')
-      .update({ spec_role: specRole })
-      .eq('id', charId);
-    if (error) {
-      notify(`Rollen-Update fehlgeschlagen: ${error.message}`);
-      return;
-    }
-    loadPublicData();
-    notify('Rolle im Roster aktualisiert.');
-  }
-
-  async function handleDeleteCharacter(charItem: CharacterItem) {
-    if (!isOfficer) return;
-    const { error } = await supabase
-      .from('characters')
-      .delete()
-      .eq('id', charItem.id);
-    if (error) {
-      notify(`Löschen fehlgeschlagen: ${error.message}`);
-      return;
-    }
-    loadPublicData();
-    notify(`${charItem.name} aus dem Roster entfernt.`);
-  }
-
   async function handleApplicationSubmit(e: React.FormEvent) {
     e.preventDefault();
     setSubmittingApp(true);
@@ -245,9 +148,6 @@ export default function HomePage() {
       spec_role: 'Melee DPS',
       experience: '',
     });
-    if (isOfficer) {
-      loadOfficerData();
-    }
     notify('Bewerbung erfolgreich abgesendet!');
   }
 
@@ -265,23 +165,15 @@ export default function HomePage() {
 
   return (
     <div className="min-h-screen bg-[#060913] text-slate-100">
-      {/* Header */}
       <header className="sticky top-0 z-30 backdrop-blur bg-[#060913]/85 border-b border-slate-800/80">
         <div className="max-w-6xl mx-auto px-6 py-4 flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <div className="w-9 h-9 rounded-lg bg-cyan-500/15 border border-cyan-400/40 flex items-center justify-center text-cyan-300">
               <Swords className="w-5 h-5" />
             </div>
-            <div>
-              <span className="font-extrabold tracking-tight text-white text-base">
-                Karazhan Schach Club
-              </span>
-              {isOfficer && (
-                <span className="ml-2.5 text-[10px] uppercase px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-400/40 font-mono font-bold">
-                  Offizier
-                </span>
-              )}
-            </div>
+            <span className="font-extrabold tracking-tight text-white text-base">
+              Karazhan Schach Club
+            </span>
           </div>
 
           <nav className="flex items-center gap-3">
@@ -297,14 +189,6 @@ export default function HomePage() {
             >
               Bewerben
             </a>
-            {isOfficer && (
-              <a
-                href="#officer-tools"
-                className="text-xs text-amber-300 hover:text-amber-200 px-2.5 py-1.5 font-semibold"
-              >
-                Offiziers-CMS
-              </a>
-            )}
             <Link
               href="/dashboard"
               className="px-4 py-2 rounded-lg bg-cyan-500/15 border border-cyan-400/40 text-cyan-200 hover:bg-cyan-500/25 text-xs font-bold transition"
@@ -322,7 +206,6 @@ export default function HomePage() {
           </div>
         )}
 
-        {/* Hero & Quick Links */}
         <section className="p-8 rounded-2xl bg-[#0b1121] border border-slate-800 space-y-6">
           <div className="space-y-2">
             <p className="text-xs uppercase tracking-widest text-cyan-400 font-mono">
@@ -371,115 +254,6 @@ export default function HomePage() {
           </div>
         </section>
 
-        {/* Offiziers-CMS: Links, Texte & Alle Bewerbungen */}
-        {isOfficer && (
-          <section
-            id="officer-tools"
-            className="p-6 md:p-8 rounded-2xl bg-[#0b1121] border border-amber-500/35 space-y-8"
-          >
-            <div className="flex items-center gap-2.5">
-              <Shield className="w-5 h-5 text-amber-400" />
-              <h2 className="text-xl font-extrabold text-white">
-                Offiziers-CMS & Bewerbungen
-              </h2>
-            </div>
-
-            {/* Links & Texte direkt anpassen */}
-            <form onSubmit={handleSaveCms} className="space-y-4">
-              <h3 className="text-sm font-bold text-cyan-300 flex items-center gap-2">
-                <Link2 className="w-4 h-4" /> Startseiten-Texte & Externe Links (YouTube, Warcraft Logs, Raider.IO)
-              </h3>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div>
-                  <label className="text-xs text-slate-400 block mb-1">Über Uns</label>
-                  <input
-                    value={aboutText}
-                    onChange={(e) => setAboutText(e.target.value)}
-                    className="w-full p-2.5 rounded-lg bg-[#060913] border border-slate-700 text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="text-xs text-slate-400 block mb-1">Raidzeiten</label>
-                  <input
-                    value={raidTimes}
-                    onChange={(e) => setRaidTimes(e.target.value)}
-                    className="w-full p-2.5 rounded-lg bg-[#060913] border border-slate-700 text-sm"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <div>
-                  <label className="text-xs text-slate-400 block mb-1">YouTube-Link</label>
-                  <input
-                    type="url"
-                    value={links.youtube_url}
-                    onChange={(e) => setLinks({ ...links, youtube_url: e.target.value })}
-                    className="w-full p-2.5 rounded-lg bg-[#060913] border border-slate-700 text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="text-xs text-slate-400 block mb-1">Warcraft Logs-Link</label>
-                  <input
-                    type="url"
-                    value={links.warcraftlogs_url}
-                    onChange={(e) => setLinks({ ...links, warcraftlogs_url: e.target.value })}
-                    className="w-full p-2.5 rounded-lg bg-[#060913] border border-slate-700 text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="text-xs text-slate-400 block mb-1">Raider.IO-Link</label>
-                  <input
-                    type="url"
-                    value={links.raiderio_url}
-                    onChange={(e) => setLinks({ ...links, raiderio_url: e.target.value })}
-                    className="w-full p-2.5 rounded-lg bg-[#060913] border border-slate-700 text-sm"
-                  />
-                </div>
-              </div>
-
-              <button
-                type="submit"
-                className="px-4 py-2.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-xs inline-flex items-center gap-2 transition"
-              >
-                <Save className="w-4 h-4" /> Links & Texte speichern
-              </button>
-            </form>
-
-            {/* Alle Bewerbungen einsehen */}
-            <div className="space-y-3 pt-6 border-t border-slate-800">
-              <h3 className="text-sm font-bold text-cyan-300 flex items-center gap-2">
-                <Inbox className="w-4 h-4" /> Alle Bewerbungen ({applications.length})
-              </h3>
-              {applications.length === 0 ? (
-                <p className="text-xs text-slate-400">Aktuell liegen keine Bewerbungen vor.</p>
-              ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                  {applications.map((app) => (
-                    <div
-                      key={app.id}
-                      className="p-4 rounded-xl bg-[#060913] border border-slate-800 space-y-1.5"
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="font-bold text-sm text-white">
-                          {app.applicant_name}{' '}
-                          <span className="text-slate-400 font-normal">({app.battletag})</span>
-                        </span>
-                        <span className="text-xs font-mono text-cyan-300">
-                          {app.wow_class} • {app.spec_role}
-                        </span>
-                      </div>
-                      <p className="text-xs text-slate-300 leading-relaxed">{app.experience}</p>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </section>
-        )}
-
-        {/* Roster (für Offiziere direkt anpassbar) */}
         <section id="roster" className="space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <h2 className="text-xl font-extrabold text-white flex items-center gap-2">
@@ -508,66 +282,29 @@ export default function HomePage() {
             {filteredCharacters.map((c) => (
               <div
                 key={c.id}
-                className="p-4 rounded-xl bg-[#0b1121] border border-slate-800 flex flex-col justify-between gap-3"
+                className="p-4 rounded-xl bg-[#0b1121] border border-slate-800 space-y-1.5"
               >
-                <div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-bold text-white text-sm">{c.name}</span>
-                    {c.is_main && (
-                      <span className="text-[10px] px-2 py-0.5 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-400/30 font-mono font-bold">
-                        MAIN
-                      </span>
-                    )}
-                  </div>
-                  <p className="text-xs text-slate-400 mt-1">
-                    {c.version} • {c.wow_class} • {c.spec_role} – {c.realm}
-                  </p>
-                  {c.profiles?.username && (
-                    <p className="text-[11px] text-slate-500 mt-1">
-                      Spieler: {c.profiles.username}
-                    </p>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold text-white text-sm">{c.name}</span>
+                  {c.is_main && (
+                    <span className="text-[10px] px-2 py-0.5 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-400/30 font-mono font-bold">
+                      MAIN
+                    </span>
                   )}
                 </div>
-
-                {isOfficer && (
-                  <div className="pt-3 border-t border-slate-800/80 flex items-center justify-between gap-2">
-                    <select
-                      value={c.spec_role}
-                      onChange={(e) => handleRoleChange(c.id, e.target.value)}
-                      className="p-1.5 rounded bg-[#060913] border border-slate-700 text-xs text-slate-200"
-                    >
-                      <option value="Tank">Tank</option>
-                      <option value="Healer">Healer</option>
-                      <option value="Melee DPS">Melee DPS</option>
-                      <option value="Ranged DPS">Ranged DPS</option>
-                    </select>
-
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => handleToggleMain(c)}
-                        className="p-1.5 rounded bg-slate-900 border border-slate-700 hover:border-cyan-400 text-cyan-300"
-                        title="Main umschalten"
-                      >
-                        <Star className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteCharacter(c)}
-                        className="p-1.5 rounded bg-slate-900 border border-slate-700 hover:border-rose-400 text-rose-400"
-                        title="Charakter löschen"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  </div>
+                <p className="text-xs text-slate-400">
+                  {c.version} • {c.wow_class} • {c.spec_role} – {c.realm}
+                </p>
+                {c.profiles?.username && (
+                  <p className="text-[11px] text-slate-500">
+                    Spieler: {c.profiles.username}
+                  </p>
                 )}
               </div>
             ))}
           </div>
         </section>
 
-        {/* Bewerbungsformular */}
         <section
           id="apply"
           className="p-6 md:p-8 rounded-2xl bg-[#0b1121] border border-slate-800 space-y-4"
