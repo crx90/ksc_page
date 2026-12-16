@@ -4,566 +4,493 @@ import { useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import Link from 'next/link';
 import {
-  ArrowLeft,
-  User,
-  ShieldCheck,
-  Plus,
-  Trash2,
-  Save,
-  CalendarPlus,
-  Inbox,
-  Gamepad2,
+  Trophy,
+  Calendar,
+  Swords,
+  Shield,
+  ExternalLink,
+  Send,
+  CheckCircle2,
+  ChevronRight,
 } from 'lucide-react';
 
-const WOW_CLASSES = [
-  'Todesritter',
-  'Dämonenjäger',
-  'Druide',
-  'Rufer',
-  'Jäger',
-  'Magier',
-  'Mönch',
-  'Paladin',
-  'Priester',
-  'Schurke',
-  'Schamane',
-  'Hexenmeister',
-  'Krieger',
+const CLASS_COLORS: Record<string, string> = {
+  Todesritter: 'text-[#C41E3A] border-[#C41E3A]/40 bg-[#C41E3A]/10',
+  Dämonenjäger: 'text-[#A330C9] border-[#A330C9]/40 bg-[#A330C9]/10',
+  Druide: 'text-[#FF7C0A] border-[#FF7C0A]/40 bg-[#FF7C0A]/10',
+  Rufer: 'text-[#33937F] border-[#33937F]/40 bg-[#33937F]/10',
+  Jäger: 'text-[#AAD372] border-[#AAD372]/40 bg-[#AAD372]/10',
+  Magier: 'text-[#3FC7EB] border-[#3FC7EB]/40 bg-[#3FC7EB]/10',
+  Mönch: 'text-[#00FF98] border-[#00FF98]/40 bg-[#00FF98]/10',
+  Paladin: 'text-[#F48CBA] border-[#F48CBA]/40 bg-[#F48CBA]/10',
+  Priester: 'text-[#FFFFFF] border-white/40 bg-white/10',
+  Schurke: 'text-[#FFF468] border-[#FFF468]/40 bg-[#FFF468]/10',
+  Schamane: 'text-[#0070DD] border-[#0070DD]/40 bg-[#0070DD]/10',
+  Hexenmeister: 'text-[#8788EE] border-[#8788EE]/40 bg-[#8788EE]/10',
+  Krieger: 'text-[#C69B6D] border-[#C69B6D]/40 bg-[#C69B6D]/10',
+};
+
+const RAID_PROGRESS = [
+  { exp: 'Midnight', raid: 'The Venomous Abyss', status: '8/8 M', badge: 'CE', rank: 'DE #81' },
+  { exp: 'Midnight', raid: 'MN Tier 1 (VS / DR / MQD)', status: '9/9 M', badge: 'CE', rank: 'DE #90' },
+  { exp: 'Midnight', raid: 'The Tidebound Grotto', status: '1/1 M', badge: 'CE', rank: 'DE #70' },
+  { exp: 'The War Within', raid: 'Manaforge Omega', status: '8/8 M', badge: 'CE', rank: 'Cutting Edge' },
+  { exp: 'The War Within', raid: 'Liberation of Undermine', status: '8/8 M', badge: 'CE', rank: 'Cutting Edge' },
+  { exp: 'The War Within', raid: 'Nerub-ar Palace', status: '8/8 M', badge: 'CE', rank: 'Cutting Edge' },
+  { exp: 'Dragonflight', raid: 'Amirdrassil', status: '9/9 M', badge: 'CE', rank: 'Cutting Edge' },
+  { exp: 'Dragonflight', raid: 'Aberrus', status: '9/9 M', badge: 'CE', rank: 'Cutting Edge' },
+  { exp: 'Dragonflight', raid: 'Vault of the Incarnates', status: '8/8 M', badge: 'CE', rank: 'Cutting Edge' },
+  { exp: 'Shadowlands', raid: 'Sepulcher of the First Ones', status: '11/11 M', badge: 'CE', rank: 'Cutting Edge' },
+  { exp: 'Shadowlands', raid: 'Sanctum of Domination', status: '10/10 M', badge: 'CE', rank: 'Cutting Edge' },
+  { exp: 'Shadowlands', raid: 'Castle Nathria', status: '10/10 M', badge: 'CE', rank: 'Cutting Edge' },
+  { exp: 'BFA', raid: "Ny'alotha, the Waking City", status: '12/12 M', badge: 'CE', rank: 'Erster CE' },
 ];
 
-interface BnetCharOption {
-  n: string;
-  r: string;
-  c: string;
-  l?: number;
-}
-
-function readCookie(name: string): string | null {
-  if (typeof document === 'undefined') return null;
-  const match = document.cookie.split('; ').find((row) => row.startsWith(`${name}=`));
-  return match ? decodeURIComponent(match.split('=')[1]) : null;
-}
-
-export default function Dashboard() {
-  const [user, setUser] = useState<any>(null);
-  const [profile, setProfile] = useState<any>(null);
-  const [chars, setChars] = useState<any[]>([]);
-  const [apps, setApps] = useState<any[]>([]);
-  const [cmsAbout, setCmsAbout] = useState('');
-  const [cmsRaidTimes, setCmsRaidTimes] = useState('');
-  const [newEvent, setNewEvent] = useState({
-    title: 'Mythic Progress Raid',
-    raid_date: '',
-    difficulty: 'Mythic',
-  });
-
-  const [newChar, setNewChar] = useState({
-    name: '',
-    realm: 'Blackmoore',
-    version: 'Retail',
+export default function HomePage() {
+  const [cms, setCms] = useState<Record<string, string>>({});
+  const [roster, setRoster] = useState<any[]>([]);
+  const [events, setEvents] = useState<any[]>([]);
+  const [expFilter, setExpFilter] = useState<string>('Alle');
+  const [rosterFilter, setRosterFilter] = useState<string>('Alle');
+  const [form, setForm] = useState({
+    applicant_name: '',
+    battletag: '',
     wow_class: 'Magier',
     spec_role: 'Ranged DPS',
-    is_main: false,
+    experience: '',
   });
-  const [bnetChars, setBnetChars] = useState<BnetCharOption[]>([]);
-  const [msg, setMsg] = useState('');
+  const [sent, setSent] = useState(false);
 
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const bnetErr = params.get('bnet_error');
-    if (bnetErr) {
-      flash(`Battle.net: ${bnetErr}`);
-    }
+    supabase
+      .from('guild_cms')
+      .select('*')
+      .then(({ data }) => {
+        if (data) setCms(Object.fromEntries(data.map((row) => [row.key, row.value])));
+      });
 
-    const rawChars = readCookie('bnet_chars');
-    if (rawChars) {
-      try {
-        const parsed = JSON.parse(decodeURIComponent(rawChars));
-        if (Array.isArray(parsed)) setBnetChars(parsed);
-      } catch {
-        // ignorieren
-      }
-    }
+    supabase
+      .from('characters')
+      .select('*, profiles(username)')
+      .order('is_main', { ascending: false })
+      .then(({ data }) => {
+        if (data) setRoster(data);
+      });
 
-    const bnetEmail = params.get('bnet_email');
-    const bnetOtp = params.get('bnet_otp');
-
-    async function initSession() {
-      if (bnetEmail && bnetOtp) {
-        const { data, error } = await supabase.auth.verifyOtp({
-          email: bnetEmail,
-          token: bnetOtp,
-          type: 'magiclink',
-        });
-        window.history.replaceState({}, '', '/dashboard');
-        if (!error && data.user) {
-          setUser(data.user);
-          loadDashboard(data.user.id);
-          return;
-        }
-      }
-
-      const { data } = await supabase.auth.getUser();
-      if (data.user) {
-        setUser(data.user);
-        loadDashboard(data.user.id);
-      }
-    }
-
-    initSession();
+    supabase
+      .from('raid_events')
+      .select('*')
+      .order('raid_date', { ascending: true })
+      .then(({ data }) => {
+        if (data) setEvents(data);
+      });
   }, []);
 
-  async function loadDashboard(uid: string) {
-    const { data: prof } = await supabase.from('profiles').select('*').eq('id', uid).single();
-    const cookieTag = readCookie('bnet_battletag');
-    if (prof && cookieTag && prof.battletag !== cookieTag) {
-      await supabase.from('profiles').update({ battletag: cookieTag }).eq('id', uid);
-      prof.battletag = cookieTag;
-    }
-    setProfile(prof);
-
-    const { data: c } = await supabase
-      .from('characters')
-      .select('*')
-      .eq('user_id', uid)
-      .order('is_main', { ascending: false });
-    setChars(c || []);
-
-    if (prof?.role === 'officer' || prof?.role === 'admin') {
-      const { data: a } = await supabase
-        .from('applications')
-        .select('*')
-        .order('created_at', { ascending: false });
-      setApps(a || []);
-
-      const { data: cmsData } = await supabase.from('guild_cms').select('*');
-      if (cmsData) {
-        const map = Object.fromEntries(cmsData.map((r) => [r.key, r.value]));
-        setCmsAbout(map.about_text || '');
-        setCmsRaidTimes(map.raid_times || '');
-      }
-    }
-  }
-
-  function startBattleNetLogin() {
-    window.location.assign('/api/auth/bnet/login');
-  }
-
-  function applyBnetCharacter(selectedKey: string) {
-    const found = bnetChars.find((c) => `${c.n}|${c.r}` === selectedKey);
-    if (!found) return;
-    const matchedClass = WOW_CLASSES.find((cls) => cls.toLowerCase() === found.c.toLowerCase());
-    setNewChar((prev) => ({
-      ...prev,
-      name: found.n,
-      realm: found.r || prev.realm,
-      wow_class: matchedClass || prev.wow_class,
-      version: 'Retail',
-    }));
-  }
-
-  async function saveProfile(e: React.FormEvent) {
+  async function submitApplication(e: React.FormEvent) {
     e.preventDefault();
-    await supabase
-      .from('profiles')
-      .update({
-        username: profile.username,
-        battletag: profile.battletag,
-        discord_tag: profile.discord_tag,
-      })
-      .eq('id', user.id);
-    flash('Profil gespeichert!');
+    const { error } = await supabase.from('applications').insert([form]);
+    if (!error) setSent(true);
   }
 
-  async function addCharacter(e: React.FormEvent) {
-    e.preventDefault();
-    await supabase.from('characters').insert([{ ...newChar, user_id: user.id }]);
-    setNewChar({ ...newChar, name: '', is_main: false });
-    loadDashboard(user.id);
-    flash('Charakter hinzugefügt!');
-  }
-
-  async function saveCms(e: React.FormEvent) {
-    e.preventDefault();
-    await supabase.from('guild_cms').upsert([
-      { key: 'about_text', value: cmsAbout },
-      { key: 'raid_times', value: cmsRaidTimes },
-    ]);
-    flash('Startseiten-Inhalte aktualisiert!');
-  }
-
-  async function createRaidEvent(e: React.FormEvent) {
-    e.preventDefault();
-    if (!newEvent.raid_date) return;
-    await supabase.from('raid_events').insert([newEvent]);
-    setNewEvent({ title: 'Mythic Progress Raid', raid_date: '', difficulty: 'Mythic' });
-    flash('Raid-Termin veröffentlicht!');
-  }
-
-  function flash(text: string) {
-    setMsg(text);
-    setTimeout(() => setMsg(''), 4000);
-  }
-
-  if (!user) {
-    return (
-      <div className="min-h-screen bg-[#060913] text-white flex items-center justify-center p-6">
-        <div className="w-full max-w-md p-8 rounded-2xl bg-[#0b1121] border border-cyan-500/30 shadow-[0_0_40px_rgba(6,182,212,0.12)] space-y-5">
-          <Link
-            href="/"
-            className="inline-flex items-center gap-1.5 text-xs text-slate-400 hover:text-cyan-400"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" /> Zurück zur Gildenseite
-          </Link>
-          <div>
-            <h1 className="text-2xl font-extrabold text-white">KSC Mitglieder-Portal</h1>
-            <p className="text-xs text-slate-400 mt-1">
-              Melde dich ausschließlich mit deinem Battle.net-Account an, um deine Charaktere zu
-              verwalten.
-            </p>
-          </div>
-          {msg && (
-            <div className="p-3 rounded-lg bg-rose-500/20 border border-rose-500/40 text-rose-200 text-xs">
-              {msg}
-            </div>
-          )}
-          <button
-            type="button"
-            onClick={startBattleNetLogin}
-            className="w-full py-3.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-bold text-sm inline-flex items-center justify-center gap-2 transition"
-          >
-            <Gamepad2 className="w-4 h-4" /> Mit Battle.net anmelden
-          </button>
-        </div>
-      </div>
-    );
-  }
-
-  const isOfficer = profile?.role === 'officer' || profile?.role === 'admin';
+  const filteredRaids =
+    expFilter === 'Alle' ? RAID_PROGRESS : RAID_PROGRESS.filter((r) => r.exp === expFilter);
+  const filteredRoster =
+    rosterFilter === 'Alle' ? roster : roster.filter((c) => c.version === rosterFilter);
 
   return (
-    <div className="min-h-screen bg-[#060913] text-slate-100 p-6 md:p-10">
-      <div className="max-w-5xl mx-auto space-y-8">
-        {/* Topbar */}
-        <div className="flex flex-wrap justify-between items-center gap-4 pb-6 border-b border-slate-800">
-          <div className="flex items-center gap-4">
-            <Link
-              href="/"
-              className="p-2 rounded-lg bg-slate-900 border border-slate-800 hover:border-cyan-400/50 text-slate-300"
-            >
-              <ArrowLeft className="w-4 h-4" />
-            </Link>
+    <div className="min-h-screen bg-[#060913] text-slate-100 font-sans relative overflow-x-hidden">
+      {/* Hintergrund-Grid & Glow */}
+      <div className="fixed inset-0 bg-[linear-gradient(to_right,#0f172a_1px,transparent_1px),linear-gradient(to_bottom,#0f172a_1px,transparent_1px)] bg-[size:4rem_4rem] [mask-image:radial-gradient(ellipse_60%_50%_at_50%_0%,#000_70%,transparent_100%)] pointer-events-none" />
+      <div className="fixed top-0 left-1/2 -translate-x-1/2 w-[800px] h-[300px] bg-cyan-500/10 blur-[120px] pointer-events-none" />
+
+      {/* Navigation */}
+      <header className="border-b border-cyan-500/20 bg-[#070b16]/85 backdrop-blur-md sticky top-0 z-50">
+        <div className="max-w-6xl mx-auto px-6 py-4 flex flex-wrap justify-between items-center gap-4">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-lg bg-gradient-to-br from-cyan-400 to-blue-600 flex items-center justify-center font-black text-slate-950 text-lg shadow-[0_0_15px_rgba(34,211,238,0.4)]">
+              ♞
+            </div>
             <div>
-              <h1 className="text-xl font-extrabold text-white flex items-center gap-2">
-                {profile?.username}
-                <span className="text-[11px] uppercase px-2 py-0.5 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-400/30 font-mono">
-                  {profile?.role}
-                </span>
-              </h1>
-              <p className="text-xs text-slate-400">
-                Karazhan Schach Club • Profil- & Charakterverwaltung
+              <h1 className="text-lg font-extrabold tracking-wider text-white">KARAZHAN SCHACH CLUB</h1>
+              <p className="text-[11px] font-mono text-cyan-400 tracking-widest">
+                EU-BLACKMOORE • CUTTING EDGE
               </p>
             </div>
           </div>
-          <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={startBattleNetLogin}
-              className="px-4 py-2 rounded-lg bg-blue-600/20 border border-blue-400/50 text-blue-200 hover:bg-blue-600/30 text-xs font-bold inline-flex items-center gap-2 transition"
-            >
-              <Gamepad2 className="w-4 h-4" /> Charaktere neu laden
-            </button>
-            <button
-              onClick={() => supabase.auth.signOut().then(() => setUser(null))}
-              className="px-4 py-2 rounded-lg bg-slate-900 border border-slate-700 text-xs text-slate-300 hover:text-white"
-            >
-              Abmelden
-            </button>
-          </div>
-        </div>
 
-        {msg && (
-          <div className="p-3 rounded-lg bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-sm font-semibold">
-            {msg}
-          </div>
-        )}
+          <nav className="hidden md:flex items-center gap-6 text-xs font-semibold uppercase tracking-wider text-slate-400">
+            <a href="#progress" className="hover:text-cyan-400 transition">
+              Progress
+            </a>
+            <a href="#schedule" className="hover:text-cyan-400 transition">
+              Raidzeiten
+            </a>
+            <a href="#roster" className="hover:text-cyan-400 transition">
+              Roster
+            </a>
+            <a href="#apply" className="hover:text-cyan-400 transition">
+              Bewerbung
+            </a>
+          </nav>
 
-        {/* Profil bearbeiten */}
-        {profile && (
-          <form
-            onSubmit={saveProfile}
-            className="p-6 rounded-xl bg-[#0b1121] border border-slate-800 space-y-4"
+          <Link
+            href="/dashboard"
+            className="px-4 py-2 rounded-lg bg-cyan-500/15 border border-cyan-400/50 text-cyan-300 hover:bg-cyan-500 hover:text-slate-950 transition text-xs font-bold uppercase tracking-wider shadow-[0_0_15px_rgba(6,182,212,0.15)]"
           >
-            <h2 className="text-base font-bold text-cyan-400 flex items-center gap-2">
-              <User className="w-4 h-4" /> Mein Gildenprofil
-            </h2>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div>
-                <label className="text-xs text-slate-400 block mb-1">Anzeigename</label>
-                <input
-                  value={profile.username || ''}
-                  onChange={(e) => setProfile({ ...profile, username: e.target.value })}
-                  className="w-full p-2.5 rounded-lg bg-[#060913] border border-slate-700 text-sm"
-                />
-              </div>
-              <div>
-                <label className="text-xs text-slate-400 block mb-1">BattleTag</label>
-                <input
-                  placeholder="Name#1234"
-                  value={profile.battletag || ''}
-                  onChange={(e) => setProfile({ ...profile, battletag: e.target.value })}
-                  className="w-full p-2.5 rounded-lg bg-[#060913] border border-slate-700 text-sm"
-                />
-              </div>
-              <div>
-                <label className="text-xs text-slate-400 block mb-1">Discord-Name</label>
-                <input
-                  placeholder="@username"
-                  value={profile.discord_tag || ''}
-                  onChange={(e) => setProfile({ ...profile, discord_tag: e.target.value })}
-                  className="w-full p-2.5 rounded-lg bg-[#060913] border border-slate-700 text-sm"
-                />
-              </div>
+            Mitglieder Login / CMS
+          </Link>
+        </div>
+      </header>
+
+      <main className="max-w-6xl mx-auto px-6 py-12 space-y-20 relative z-10">
+        {/* Hero Section */}
+        <section className="relative p-8 md:p-12 rounded-2xl bg-gradient-to-br from-[#0d1528] via-[#090f1d] to-[#060913] border border-cyan-500/30 shadow-[0_0_50px_rgba(6,182,212,0.12)]">
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-cyan-500/10 border border-cyan-400/30 text-cyan-300 text-xs font-mono mb-6">
+            <Trophy className="w-3.5 h-3.5" /> 11x CUTTING EDGE IN FOLGE
+          </div>
+          <h2 className="text-4xl md:text-5xl font-black tracking-tight text-white max-w-3xl leading-tight">
+            Strategie. Präzision.{' '}
+            <span className="text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 to-blue-400">
+              Cutting Edge.
+            </span>
+          </h2>
+          <p className="text-slate-300 leading-relaxed max-w-2xl mt-5 text-base">
+            {cms.about_text ||
+              'Gegründet zu Beginn von Battle for Azeroth (BFA). Vom ersten HC-Raid zu einer konstanten Cutting Edge Mythic-Gilde. Unser Ziel in Midnight: Cutting Edge in jedem Raid!'}
+          </p>
+
+          <div className="flex flex-wrap gap-3 mt-8">
+            <a
+              href="https://raider.io"
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-slate-900/90 border border-slate-700 hover:border-cyan-400/60 text-xs font-semibold transition"
+            >
+              Raider.IO <ExternalLink className="w-3.5 h-3.5 text-cyan-400" />
+            </a>
+            <a
+              href="https://warcraftlogs.com"
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-slate-900/90 border border-slate-700 hover:border-cyan-400/60 text-xs font-semibold transition"
+            >
+              WarcraftLogs <ExternalLink className="w-3.5 h-3.5 text-cyan-400" />
+            </a>
+            <a
+              href="https://youtube.com"
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-slate-900/90 border border-slate-700 hover:border-red-400/60 text-xs font-semibold transition"
+            >
+              YouTube Killvideos <ExternalLink className="w-3.5 h-3.5 text-red-400" />
+            </a>
+          </div>
+        </section>
+
+        {/* Progress Section */}
+        <section id="progress" className="space-y-6">
+          <div className="flex flex-wrap justify-between items-end gap-4">
+            <div>
+              <span className="text-xs font-mono text-cyan-400 uppercase tracking-widest">
+                01 // Raid History
+              </span>
+              <h2 className="text-2xl md:text-3xl font-extrabold text-white mt-1">
+                Mythic Progress & Erfolge
+              </h2>
             </div>
-            <button
-              type="submit"
-              className="px-4 py-2 rounded-lg bg-cyan-500/20 border border-cyan-400/50 text-cyan-300 hover:bg-cyan-500 hover:text-slate-950 text-xs font-bold inline-flex items-center gap-2 transition"
-            >
-              <Save className="w-3.5 h-3.5" /> Profil speichern
-            </button>
-          </form>
-        )}
-
-        {/* Retail & Forever Charaktere */}
-        <div className="p-6 rounded-xl bg-[#0b1121] border border-slate-800 space-y-5">
-          <div className="flex flex-wrap justify-between items-center gap-3">
-            <h2 className="text-base font-bold text-cyan-400">
-              Meine Retail & Forever Charaktere
-            </h2>
-
-            {bnetChars.length > 0 && (
-              <select
-                defaultValue=""
-                onChange={(e) => applyBnetCharacter(e.target.value)}
-                className="p-2 rounded-lg bg-[#060913] border border-blue-400/50 text-blue-200 text-xs"
-              >
-                <option value="" disabled>
-                  Charakter aus Battle.net übernehmen…
-                </option>
-                {bnetChars.map((bc, idx) => (
-                  <option key={`${bc.n}-${bc.r}-${idx}`} value={`${bc.n}|${bc.r}`}>
-                    {bc.n} ({bc.r} • {bc.c}
-                    {bc.l ? ` • Lv.${bc.l}` : ''})
-                  </option>
-                ))}
-              </select>
-            )}
-          </div>
-
-          <form
-            onSubmit={addCharacter}
-            className="grid grid-cols-1 md:grid-cols-6 gap-3 items-center"
-          >
-            <input
-              required
-              placeholder="Charaktername"
-              value={newChar.name}
-              className="p-2.5 rounded-lg bg-[#060913] border border-slate-700 text-sm"
-              onChange={(e) => setNewChar({ ...newChar, name: e.target.value })}
-            />
-            <input
-              placeholder="Realm (Blackmoore)"
-              value={newChar.realm}
-              className="p-2.5 rounded-lg bg-[#060913] border border-slate-700 text-sm"
-              onChange={(e) => setNewChar({ ...newChar, realm: e.target.value })}
-            />
-            <select
-              value={newChar.version}
-              className="p-2.5 rounded-lg bg-[#060913] border border-slate-700 text-sm"
-              onChange={(e) => setNewChar({ ...newChar, version: e.target.value })}
-            >
-              <option value="Retail">Retail</option>
-              <option value="Forever">Forever</option>
-            </select>
-            <select
-              value={newChar.wow_class}
-              className="p-2.5 rounded-lg bg-[#060913] border border-slate-700 text-sm"
-              onChange={(e) => setNewChar({ ...newChar, wow_class: e.target.value })}
-            >
-              {WOW_CLASSES.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </select>
-            <select
-              value={newChar.spec_role}
-              className="p-2.5 rounded-lg bg-[#060913] border border-slate-700 text-sm"
-              onChange={(e) => setNewChar({ ...newChar, spec_role: e.target.value })}
-            >
-              <option value="Tank">Tank</option>
-              <option value="Healer">Healer</option>
-              <option value="Melee DPS">Melee DPS</option>
-              <option value="Ranged DPS">Ranged DPS</option>
-            </select>
-            <button
-              type="submit"
-              className="p-2.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-sm inline-flex items-center justify-center gap-1.5 transition"
-            >
-              <Plus className="w-4 h-4" /> Hinzufügen
-            </button>
-
-            <label className="md:col-span-6 flex items-center gap-2 text-xs text-slate-400 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={newChar.is_main}
-                onChange={(e) => setNewChar({ ...newChar, is_main: e.target.checked })}
-                className="rounded border-slate-700 bg-[#060913] text-cyan-500"
-              />
-              Als Main-Charakter markieren
-            </label>
-          </form>
-
-          <div className="space-y-2">
-            {chars.map((c) => (
-              <div
-                key={c.id}
-                className="flex items-center justify-between p-3.5 rounded-lg bg-[#060913] border border-slate-800"
-              >
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className="font-bold text-white text-sm">{c.name}</span>
-                    {c.is_main && (
-                      <span className="text-[10px] px-2 py-0.5 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-400/30 font-mono font-bold">
-                        MAIN
-                      </span>
-                    )}
-                  </div>
-                  <p className="text-xs text-slate-400 mt-0.5">
-                    {c.version} • {c.wow_class} ({c.spec_role}) – {c.realm}
-                  </p>
-                </div>
-
-                <button
-                  onClick={() =>
-                    supabase
-                      .from('characters')
-                      .delete()
-                      .eq('id', c.id)
-                      .then(() => loadDashboard(user.id))
-                  }
-                  className="p-2 text-slate-500 hover:text-red-400 transition"
-                  title="Charakter löschen"
-                >
-                  <Trash2 className="w-4 h-4" />
-                </button>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        {/* Offiziers- & Admin-Bereich */}
-        {isOfficer && (
-          <div className="space-y-6 pt-4 border-t border-cyan-500/20">
-            <h2 className="text-lg font-extrabold text-cyan-400 flex items-center gap-2">
-              <ShieldCheck className="w-5 h-5" /> Offiziers- & CMS-Verwaltung
-            </h2>
-
-            {/* Startseiten-CMS */}
-            <form
-              onSubmit={saveCms}
-              className="p-6 rounded-xl bg-[#0b1121] border border-slate-800 space-y-4"
-            >
-              <h3 className="text-base font-bold text-white">Startseiten-Texte bearbeiten</h3>
-              <div>
-                <label className="text-xs text-slate-400 block mb-1">Über Uns (Hero-Text)</label>
-                <textarea
-                  rows={2}
-                  value={cmsAbout}
-                  onChange={(e) => setCmsAbout(e.target.value)}
-                  className="w-full p-2.5 rounded-lg bg-[#060913] border border-slate-700 text-sm"
-                />
-              </div>
-              <div>
-                <label className="text-xs text-slate-400 block mb-1">Raidzeiten</label>
-                <input
-                  value={cmsRaidTimes}
-                  onChange={(e) => setCmsRaidTimes(e.target.value)}
-                  className="w-full p-2.5 rounded-lg bg-[#060913] border border-slate-700 text-sm"
-                />
-              </div>
-              <button
-                type="submit"
-                className="px-4 py-2 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-xs transition"
-              >
-                Änderungen live schalten
-              </button>
-            </form>
-
-            {/* Raid-Termin anlegen */}
-            <form
-              onSubmit={createRaidEvent}
-              className="p-6 rounded-xl bg-[#0b1121] border border-slate-800 space-y-4"
-            >
-              <h3 className="text-base font-bold text-white flex items-center gap-2">
-                <CalendarPlus className="w-4 h-4 text-cyan-400" /> Neuen Raid-Termin auf Startseite
-                eintragen
-              </h3>
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                <input
-                  required
-                  placeholder="Titel (z.B. Mythic Progress)"
-                  value={newEvent.title}
-                  onChange={(e) => setNewEvent({ ...newEvent, title: e.target.value })}
-                  className="p-2.5 rounded-lg bg-[#060913] border border-slate-700 text-sm"
-                />
-                <input
-                  required
-                  type="datetime-local"
-                  value={newEvent.raid_date}
-                  onChange={(e) => setNewEvent({ ...newEvent, raid_date: e.target.value })}
-                  className="p-2.5 rounded-lg bg-[#060913] border border-slate-700 text-sm"
-                />
-                <button
-                  type="submit"
-                  className="p-2.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-sm transition"
-                >
-                  Termin speichern
-                </button>
-              </div>
-            </form>
-
-            {/* Bewerbungs-Postfach */}
-            <div className="p-6 rounded-xl bg-[#0b1121] border border-slate-800 space-y-4">
-              <h3 className="text-base font-bold text-white flex items-center gap-2">
-                <Inbox className="w-4 h-4 text-cyan-400" /> Bewerbungs-Postfach ({apps.length})
-              </h3>
-              {apps.length === 0 ? (
-                <p className="text-sm text-slate-400">Aktuell keine offenen Bewerbungen.</p>
-              ) : (
-                <div className="space-y-3">
-                  {apps.map((app) => (
-                    <div
-                      key={app.id}
-                      className="p-4 rounded-lg bg-[#060913] border border-slate-800 space-y-1.5"
-                    >
-                      <div className="flex flex-wrap justify-between items-center gap-2">
-                        <span className="font-bold text-white text-sm">
-                          {app.applicant_name} ({app.battletag})
-                        </span>
-                        <span className="text-xs font-mono text-cyan-400">
-                          {app.wow_class} • {app.spec_role}
-                        </span>
-                      </div>
-                      <p className="text-xs text-slate-300 leading-relaxed">{app.experience}</p>
-                    </div>
-                  ))}
-                </div>
+            <div className="flex flex-wrap gap-2">
+              {['Alle', 'Midnight', 'The War Within', 'Dragonflight', 'Shadowlands', 'BFA'].map(
+                (exp) => (
+                  <button
+                    key={exp}
+                    onClick={() => setExpFilter(exp)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+                      expFilter === exp
+                        ? 'bg-cyan-500 text-slate-950'
+                        : 'bg-slate-900 text-slate-400 border border-slate-800 hover:border-slate-600'
+                    }`}
+                  >
+                    {exp}
+                  </button>
+                )
               )}
             </div>
           </div>
-        )}
-      </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            {filteredRaids.map((r, i) => (
+              <div
+                key={i}
+                className="p-5 rounded-xl bg-[#0b1121] border border-slate-800/90 hover:border-cyan-500/40 transition flex flex-col justify-between gap-4"
+              >
+                <div>
+                  <div className="flex justify-between items-center text-[11px] font-mono text-slate-400 mb-2">
+                    <span>{r.exp}</span>
+                    <span className="text-cyan-400 font-semibold">{r.rank}</span>
+                  </div>
+                  <h3 className="text-base font-bold text-white">{r.raid}</h3>
+                </div>
+
+                <div className="flex items-center justify-between pt-3 border-t border-slate-800/80">
+                  <span className="text-sm font-mono font-bold text-slate-200">{r.status}</span>
+                  <span className="px-2.5 py-0.5 rounded bg-cyan-500/15 border border-cyan-400/30 text-cyan-300 text-xs font-mono font-bold">
+                    {r.badge}
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        {/* Raidzeiten, Aktivitäten & Leadership */}
+        <section id="schedule" className="grid grid-cols-1 md:grid-cols-3 gap-6">
+          {/* Raidzeiten */}
+          <div className="p-6 rounded-2xl bg-[#0b1121] border border-slate-800/90 space-y-4">
+            <div className="flex items-center gap-2 text-xs font-mono text-cyan-400 uppercase tracking-widest">
+              <Calendar className="w-4 h-4" /> 02 // Raidzeiten
+            </div>
+            <h3 className="text-xl font-extrabold text-white">Wöchentlicher Plan</h3>
+            <p className="text-sm text-slate-300 leading-relaxed">
+              {cms.raid_times ||
+                'Mittwoch: 20:00 – 23:00 Uhr | Sonntag: 19:00 – 23:00 Uhr | Donnerstag: 20:00 Uhr (Freiwilliger HC-Run)'}
+            </p>
+
+            {events.length > 0 && (
+              <div className="pt-4 border-t border-slate-800 space-y-2">
+                <p className="text-xs font-semibold text-cyan-300 uppercase tracking-wider">
+                  Nächste Termine:
+                </p>
+                <div className="space-y-2">
+                  {events.map((ev) => (
+                    <div
+                      key={ev.id}
+                      className="flex justify-between items-center text-xs p-2.5 rounded-lg bg-[#060913] border border-slate-800"
+                    >
+                      <span className="font-semibold text-slate-200">{ev.title}</span>
+                      <span className="font-mono text-cyan-400">
+                        {new Date(ev.raid_date).toLocaleDateString('de-DE')}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Gilden-Aktivitäten */}
+          <div className="p-6 rounded-2xl bg-[#0b1121] border border-slate-800/90 space-y-4">
+            <div className="flex items-center gap-2 text-xs font-mono text-cyan-400 uppercase tracking-widest">
+              <Swords className="w-4 h-4" /> 03 // Fokus
+            </div>
+            <h3 className="text-xl font-extrabold text-white">Gilden-Aktivitäten</h3>
+            <ul className="space-y-2.5 text-sm text-slate-300">
+              <li className="flex items-center gap-2">
+                <ChevronRight className="w-4 h-4 text-cyan-400 shrink-0" />
+                Mythic-Progress & Reclears
+              </li>
+              <li className="flex items-center gap-2">
+                <ChevronRight className="w-4 h-4 text-cyan-400 shrink-0" />
+                Mythic+ (Lowkeys bis 15+ Keys)
+              </li>
+              <li className="flex items-center gap-2">
+                <ChevronRight className="w-4 h-4 text-cyan-400 shrink-0" />
+                PvP Arena & gelegentlich RBG
+              </li>
+              <li className="flex items-center gap-2">
+                <ChevronRight className="w-4 h-4 text-cyan-400 shrink-0" />
+                Aktive Community auch abseits der Raids
+              </li>
+            </ul>
+          </div>
+
+          {/* Leadership */}
+          <div className="p-6 rounded-2xl bg-[#0b1121] border border-slate-800/90 space-y-4">
+            <div className="flex items-center gap-2 text-xs font-mono text-cyan-400 uppercase tracking-widest">
+              <Shield className="w-4 h-4" /> 04 // Leadership
+            </div>
+            <h3 className="text-xl font-extrabold text-white">Gildenleitung & Kontakt</h3>
+            <div className="space-y-2.5 text-sm text-slate-300">
+              <p>
+                <span className="text-slate-400">Guild Master:</span>{' '}
+                <strong className="text-white">Extremgut</strong>
+              </p>
+              <p>
+                <span className="text-slate-400">Offiziere:</span>{' '}
+                <strong className="text-white">Schwabbeldk, Tîz, Vulgarâ, Zevlor</strong>
+              </p>
+              <div className="pt-2 border-t border-slate-800 space-y-1 font-mono text-xs text-cyan-300">
+                <p>BattleTag: C0r4x#2139</p>
+                <p>BattleTag: STARplow#2753</p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* Roster Section */}
+        <section id="roster" className="space-y-6">
+          <div className="flex flex-wrap justify-between items-end gap-4">
+            <div>
+              <span className="text-xs font-mono text-cyan-400 uppercase tracking-widest">
+                05 // Guild Roster
+              </span>
+              <h2 className="text-2xl md:text-3xl font-extrabold text-white mt-1">
+                Verknüpfte Charaktere
+              </h2>
+            </div>
+
+            <div className="flex gap-2">
+              {['Alle', 'Retail', 'Forever'].map((ver) => (
+                <button
+                  key={ver}
+                  onClick={() => setRosterFilter(ver)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+                    rosterFilter === ver
+                      ? 'bg-cyan-500 text-slate-950'
+                      : 'bg-slate-900 text-slate-400 border border-slate-800 hover:border-slate-600'
+                  }`}
+                >
+                  {ver}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {filteredRoster.length === 0 ? (
+            <div className="p-8 rounded-2xl bg-[#0b1121] border border-slate-800 text-center text-sm text-slate-400">
+              Noch keine Charaktere eingetragen. Logge dich oben über{' '}
+              <span className="text-cyan-400 font-semibold">Mitglieder Login / CMS</span> ein, um
+              deinen ersten Retail- oder Forever-Charakter anzulegen!
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              {filteredRoster.map((char) => {
+                const colorClass =
+                  CLASS_COLORS[char.wow_class] ||
+                  'text-cyan-300 border-slate-700 bg-slate-800/40';
+                return (
+                  <div
+                    key={char.id}
+                    className="p-5 rounded-xl bg-[#0b1121] border border-slate-800 flex items-center justify-between gap-3"
+                  >
+                    <div className="space-y-1.5">
+                      <div className="flex items-center gap-2">
+                        <span className="font-bold text-white text-base">{char.name}</span>
+                        {char.is_main && (
+                          <span className="text-[10px] px-2 py-0.5 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-400/30 font-mono font-bold">
+                            MAIN
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
+                        <span className={`text-[11px] px-2 py-0.5 rounded border font-medium ${colorClass}`}>
+                          {char.wow_class}
+                        </span>
+                        <span>
+                          {char.spec_role} • {char.realm}
+                        </span>
+                      </div>
+                    </div>
+
+                    <span
+                      className={`text-[11px] px-2.5 py-1 rounded font-mono font-bold shrink-0 ${
+                        char.version === 'Retail'
+                          ? 'bg-blue-500/15 text-blue-300 border border-blue-500/30'
+                          : 'bg-amber-500/15 text-amber-300 border border-amber-500/30'
+                      }`}
+                    >
+                      {char.version}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+
+        {/* Bewerbungsformular */}
+        <section
+          id="apply"
+          className="p-8 md:p-10 rounded-2xl bg-gradient-to-br from-[#0b1121] to-[#070b16] border border-cyan-500/30 space-y-6"
+        >
+          <div>
+            <span className="text-xs font-mono text-cyan-400 uppercase tracking-widest">
+              06 // Recruitment
+            </span>
+            <h2 className="text-2xl md:text-3xl font-extrabold text-white mt-1">
+              Zieh deinen nächsten Zug – Bewirb dich!
+            </h2>
+            <p className="text-sm text-slate-400 mt-2">
+              Jede außergewöhnliche Bewerbung ist willkommen. Deine Nachricht landet direkt im
+              Offiziers-Postfach.
+            </p>
+          </div>
+
+          {sent ? (
+            <div className="p-6 rounded-xl bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 flex items-start gap-3">
+              <CheckCircle2 className="w-5 h-5 shrink-0 mt-0.5" />
+              <div>
+                <p className="font-bold text-base">Bewerbung erfolgreich übermittelt!</p>
+                <p className="text-sm text-emerald-200/80 mt-1">
+                  Die Gildenleitung meldet sich in Kürze über deinen BattleTag bei dir.
+                </p>
+              </div>
+            </div>
+          ) : (
+            <form onSubmit={submitApplication} className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <input
+                required
+                placeholder="Charaktername"
+                className="p-3.5 rounded-lg bg-[#060913] border border-slate-700 focus:border-cyan-400 outline-none text-sm"
+                value={form.applicant_name}
+                onChange={(e) => setForm({ ...form, applicant_name: e.target.value })}
+              />
+              <input
+                required
+                placeholder="BattleTag (z.B. Name#1234)"
+                className="p-3.5 rounded-lg bg-[#060913] border border-slate-700 focus:border-cyan-400 outline-none text-sm"
+                value={form.battletag}
+                onChange={(e) => setForm({ ...form, battletag: e.target.value })}
+              />
+              <select
+                className="p-3.5 rounded-lg bg-[#060913] border border-slate-700 focus:border-cyan-400 outline-none text-sm"
+                value={form.wow_class}
+                onChange={(e) => setForm({ ...form, wow_class: e.target.value })}
+              >
+                {Object.keys(CLASS_COLORS).map((cls) => (
+                  <option key={cls} value={cls}>
+                    {cls}
+                  </option>
+                ))}
+              </select>
+              <select
+                className="p-3.5 rounded-lg bg-[#060913] border border-slate-700 focus:border-cyan-400 outline-none text-sm"
+                value={form.spec_role}
+                onChange={(e) => setForm({ ...form, spec_role: e.target.value })}
+              >
+                <option value="Tank">Tank</option>
+                <option value="Healer">Healer</option>
+                <option value="Melee DPS">Melee DPS</option>
+                <option value="Ranged DPS">Ranged DPS</option>
+              </select>
+              <textarea
+                rows={3}
+                placeholder="Kurze Info zu deiner Mythic-Erfahrung, Logs (WarcraftLogs / Raider.IO) & Motivation"
+                className="p-3.5 rounded-lg bg-[#060913] border border-slate-700 focus:border-cyan-400 outline-none text-sm md:col-span-2"
+                value={form.experience}
+                onChange={(e) => setForm({ ...form, experience: e.target.value })}
+              />
+              <div className="md:col-span-2">
+                <button
+                  type="submit"
+                  className="inline-flex items-center gap-2 px-6 py-3.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-sm transition"
+                >
+                  <Send className="w-4 h-4" /> Bewerbung absenden
+                </button>
+              </div>
+            </form>
+          )}
+        </section>
+      </main>
     </div>
   );
 }
