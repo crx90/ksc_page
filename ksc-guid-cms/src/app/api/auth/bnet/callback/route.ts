@@ -26,7 +26,8 @@ function isTargetGuildOfficer(guildData: any): boolean {
   const guildName = String(guildData.name || '').trim().toLowerCase();
   if (guildName !== TARGET_GUILD_NAME) return false;
 
-  const rankNum = typeof guildData.rank === 'number' ? guildData.rank : Number(guildData.rank);
+  const rankNum =
+    typeof guildData.rank === 'number' ? guildData.rank : Number(guildData.rank);
   if (!Number.isNaN(rankNum) && OFFICER_RANKS.has(rankNum)) {
     return true;
   }
@@ -156,7 +157,6 @@ export async function GET(req: NextRequest) {
 
     parsedChars.sort((a, b) => b.l - a.l);
 
-    // Nur die höchsten Charaktere (z. B. ab Level 70 oder Top 12) auf Gilde & Offiziersrang prüfen
     const candidatesToCheck = parsedChars
       .filter((ch) => ch.l >= 70)
       .slice(0, 12);
@@ -232,19 +232,22 @@ export async function GET(req: NextRequest) {
       return NextResponse.redirect(dashboardUrl.toString());
     }
 
-    let userId = createdData?.user?.id;
-    if (!userId) {
-      const { data: usersPage, error: listError } =
-        await supabaseAdmin.auth.admin.listUsers({ page: 1, perPage: 200 });
-      if (listError) {
-        dashboardUrl.searchParams.set(
-          'bnet_error',
-          `Supabase User-Suche fehlgeschlagen: ${listError.message}`
-        );
-        return NextResponse.redirect(dashboardUrl.toString());
-      }
-      userId = usersPage?.users?.find((u) => u.email === syntheticEmail)?.id;
+    const { data: linkData, error: linkError } =
+      await supabaseAdmin.auth.admin.generateLink({
+        type: 'magiclink',
+        email: syntheticEmail,
+      });
+
+    const emailOtp = linkData?.properties?.email_otp;
+    if (linkError || !emailOtp) {
+      dashboardUrl.searchParams.set(
+        'bnet_error',
+        linkError?.message || 'Kein Login-OTP von Supabase erhalten.'
+      );
+      return NextResponse.redirect(dashboardUrl.toString());
     }
+
+    const userId = createdData?.user?.id || linkData?.user?.id;
 
     if (userId) {
       const { data: existingProfile, error: readProfileError } = await supabaseAdmin
@@ -294,21 +297,6 @@ export async function GET(req: NextRequest) {
         );
         return NextResponse.redirect(dashboardUrl.toString());
       }
-    }
-
-    const { data: linkData, error: linkError } =
-      await supabaseAdmin.auth.admin.generateLink({
-        type: 'magiclink',
-        email: syntheticEmail,
-      });
-
-    const emailOtp = linkData?.properties?.email_otp;
-    if (linkError || !emailOtp) {
-      dashboardUrl.searchParams.set(
-        'bnet_error',
-        linkError?.message || 'Kein Login-OTP von Supabase erhalten.'
-      );
-      return NextResponse.redirect(dashboardUrl.toString());
     }
 
     dashboardUrl.searchParams.set('bnet_email', syntheticEmail);
