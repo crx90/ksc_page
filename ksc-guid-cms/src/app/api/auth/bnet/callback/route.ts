@@ -82,10 +82,10 @@ export async function GET(req: NextRequest) {
     );
 
     const parsedChars: Array<{
-      name: string;
-      realm: string;
-      wow_class: string;
-      level: number;
+      n: string;
+      r: string;
+      c: string;
+      l: number;
     }> = [];
 
     if (wowRes.ok) {
@@ -94,16 +94,27 @@ export async function GET(req: NextRequest) {
       for (const acc of accounts) {
         for (const c of acc.characters || []) {
           parsedChars.push({
-            name: c.name,
-            realm: localizedName(c.realm?.name, c.realm?.slug || 'Blackmoore'),
-            wow_class: localizedName(c.playable_class?.name, 'Magier'),
-            level: c.level || 0,
+            n: c.name,
+            r: localizedName(c.realm?.name, c.realm?.slug || 'Blackmoore'),
+            c: localizedName(c.playable_class?.name, 'Magier'),
+            l: c.level || 0,
           });
         }
       }
     }
 
-    // 4. BattleTag im Supabase-Profil speichern, falls eine User-ID übergeben wurde
+    // Höchste Level zuerst sortieren, damit Mains immer ganz oben stehen
+    parsedChars.sort((a, b) => b.l - a.l);
+
+    // Sicherstellen, dass das Cookie unter 3500 Bytes bleibt (Browser-Limit ist 4096 Bytes)
+    const compactChars: typeof parsedChars = [];
+    for (const ch of parsedChars) {
+      const candidate = [...compactChars, ch];
+      if (encodeURIComponent(JSON.stringify(candidate)).length > 3400) break;
+      compactChars.push(ch);
+    }
+
+    // 4. BattleTag im Supabase-Profil speichern, falls User-ID vorhanden
     const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
     const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
 
@@ -130,7 +141,7 @@ export async function GET(req: NextRequest) {
 
     res.cookies.set(
       'bnet_chars',
-      encodeURIComponent(JSON.stringify(parsedChars.slice(0, 40))),
+      encodeURIComponent(JSON.stringify(compactChars)),
       {
         httpOnly: false,
         sameSite: 'lax',
