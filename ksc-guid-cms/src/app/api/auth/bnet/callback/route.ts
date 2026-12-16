@@ -21,32 +21,111 @@ function localizedName(
   return val.de_DE || val.en_GB || fallback;
 }
 
-function isTargetGuildOfficer(guildData: any): boolean {
-  if (!guildData || typeof guildData !== 'object') return false;
-  const guildName = String(guildData.name || '').trim().toLowerCase();
-  if (guildName !== TARGET_GUILD_NAME) return false;
+function normalizeCharName(name: string): string {
+  return String(name || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim()
+    .toLowerCase();
+}
 
-  const rankNum =
-    typeof guildData.rank === 'number' ? guildData.rank : Number(guildData.rank);
-  if (!Number.isNaN(rankNum) && OFFICER_RANKS.has(rankNum)) {
-    return true;
+async function getAppAccessToken(
+  clientId: string,
+  clientSecret: string
+): Promise<string | null> {
+  try {
+    const basicAuth = Buffer.from(`${clientId}:${clientSecret}`).toString('base64');
+    const res = await fetch('https://oauth.battle.net/token', {
+      method: 'POST',
+      headers: {
+        Authorization: `Basic ${basicAuth}`,
+        'Content-Type': 'application/x-www-form-urlencoded',
+      },
+      body: new URLSearchParams({ grant_type: 'client_credentials' }),
+      cache: 'no-store',
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    return data?.access_token || null;
+  } catch {
+    return null;
+  }
+}
+
+async function checkGuildRosterOfficerRank(
+  userAccessToken: string,
+  clientId: string,
+  clientSecret: string,
+  realmSlug: string,
+  guildSlug: string,
+  charName: string
+): Promise<boolean> {
+  if (!realmSlug || !guildSlug || !charName) return false;
+  const rosterUrl = `https://eu.api.blizzard.com/data/wow/guild/${encodeURIComponent(
+    realmSlug.toLowerCase()
+  )}/${encodeURIComponent(guildSlug.toLowerCase())}/roster?namespace=profile-eu&locale=de_DE`;
+
+  let rosterData: any = null;
+
+  const userRes = await fetch(rosterUrl, {
+    headers: { Authorization: `Bearer ${userAccessToken}` },
+    cache: 'no-store',
+  });
+
+  if (userRes.ok) {
+    rosterData = await userRes.json();
+  } else {
+    const appToken = await getAppAccessToken(clientId, clientSecret);
+    if (appToken) {
+      const appRes = await fetch(rosterUrl, {
+        headers: { Authorization: `Bearer ${appToken}` },
+        cache: 'no-store',
+      });
+      if (appRes.ok) {
+        rosterData = await appRes.json();
+      } else {
+        console.log('[BNET_GUILD_ROSTER_STATUS]', {
+          userStatus: userRes.status,
+          appStatus: appRes.status,
+        });
+      }
+    }
   }
 
-  const rankLabel = String(
-    guildData.rank_name || guildData.rankName || guildData.title || ''
-  ).toLowerCase();
-  return rankLabel.includes('offizier') || rankLabel.includes('officer');
+  const members = Array.isArray(rosterData?.members) ? rosterData.members : [];
+  const targetNorm = normalizeCharName(charName);
+
+  const matchedMember = members.find(
+    (m: any) => normalizeCharName(m?.character?.name) === targetNorm
+  );
+
+  if (matchedMember) {
+    console.log('[BNET_GUILD_MEMBER_RANK]', {
+      char: charName,
+      rank: matchedMember.rank,
+      guild: rosterData?.guild?.name,
+    });
+    const rankNum =
+      typeof matchedMember.rank === 'number'
+        ? matchedMember.rank
+        : Number(matchedMember.rank);
+    return !Number.isNaN(rankNum) && OFFICER_RANKS.has(rankNum);
+  }
+
+  return false;
 }
 
 async function checkCharacterGuildOfficer(
-  accessToken: string,
+  userAccessToken: string,
+  clientId: string,
+  clientSecret: string,
   realmSlug: string,
   charName: string
 ): Promise<boolean> {
   if (!realmSlug || !charName) return false;
   const encodedRealm = encodeURIComponent(realmSlug.toLowerCase());
   const encodedChar = encodeURIComponent(charName.toLowerCase());
-  const headers = { Authorization: `Bearer ${accessToken}` };
+  const headers = { Authorization: `Bearer ${userAccessToken}` };
 
   try {
     const charUrl = `https://eu.api.blizzard.com/profile/wow/character/${encodedRealm}/${encodedChar}?namespace=profile-eu&locale=de_DE`;
@@ -54,30 +133,20 @@ async function checkCharacterGuildOfficer(
 
     if (charRes.ok) {
       const charProfile = await charRes.json();
-      if (charProfile?.guild) {
-        console.log('[BNET_GUILD_CHECK]', {
-          char: `${charName}-${realmSlug}`,
-          guild: charProfile.guild,
-        });
-        if (isTargetGuildOfficer(charProfile.guild)) {
-          return true;
-        }
-      }
-    }
+      const guildObj = charProfile?.guild;
+      const guildName = String(guildObj?.name || '').trim().toLowerCase();
 
-    const guildUrl = `https://eu.api.blizzard.com/profile/wow/character/${encodedRealm}/${encodedChar}/guild?namespace=profile-eu&locale=de_DE`;
-    const guildRes = await fetch(guildUrl, { headers, cache: 'no-store' });
-    if (guildRes.ok) {
-      const guildPayload = await guildRes.json();
-      const guildObj = guildPayload?.guild || guildPayload;
-      if (guildObj) {
-        console.log('[BNET_GUILD_ENDPOINT_CHECK]', {
-          char: `${charName}-${realmSlug}`,
-          guild: guildObj,
-        });
-        if (isTargetGuildOfficer(guildObj)) {
-          return true;
-        }
+      if (guildName === TARGET_GUILD_NAME) {
+        const gRealmSlug = guildObj?.realm?.slug || realmSlug;
+        const gSlug = guildObj?.slug || 'karazhan-schach-club';
+        return await checkGuildRosterOfficerRank(
+          userAccessToken,
+          clientId,
+          clientSecret,
+          gRealmSlug,
+          gSlug,
+          charName
+        );
       }
     }
 
@@ -193,6 +262,8 @@ export async function GET(req: NextRequest) {
     for (const ch of candidatesToCheck) {
       const isOfficerChar = await checkCharacterGuildOfficer(
         accessToken,
+        clientId,
+        clientSecret,
         ch.slug,
         ch.n
       );
