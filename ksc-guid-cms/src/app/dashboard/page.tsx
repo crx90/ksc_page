@@ -40,8 +40,16 @@ interface BnetCharOption {
 
 function readCookie(name: string): string | null {
   if (typeof document === 'undefined') return null;
-  const match = document.cookie.split('; ').find((row) => row.startsWith(`${name}=`));
-  return match ? decodeURIComponent(match.split('=')[1]) : null;
+  const match = document.cookie
+    .split('; ')
+    .find((row) => row.startsWith(`${name}=`));
+  if (!match) return null;
+  const raw = match.split('=').slice(1).join('=');
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw;
+  }
 }
 
 export default function Dashboard() {
@@ -67,6 +75,12 @@ export default function Dashboard() {
   });
   const [bnetChars, setBnetChars] = useState<BnetCharOption[]>([]);
   const [msg, setMsg] = useState('');
+  const [loadingAuth, setLoadingAuth] = useState(true);
+
+  function flash(text: string) {
+    setMsg(text);
+    setTimeout(() => setMsg(''), 4000);
+  }
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -78,10 +92,13 @@ export default function Dashboard() {
     const rawChars = readCookie('bnet_chars');
     if (rawChars) {
       try {
-        const parsed = JSON.parse(decodeURIComponent(rawChars));
-        if (Array.isArray(parsed)) setBnetChars(parsed);
+        const once = JSON.parse(rawChars);
+        const parsed = typeof once === 'string' ? JSON.parse(once) : once;
+        if (Array.isArray(parsed)) {
+          setBnetChars(parsed);
+        }
       } catch {
-        // ignorieren
+        // ungültiges Cookie ignorieren
       }
     }
 
@@ -89,24 +106,30 @@ export default function Dashboard() {
     const bnetOtp = params.get('bnet_otp');
 
     async function initSession() {
-      if (bnetEmail && bnetOtp) {
-        const { data, error } = await supabase.auth.verifyOtp({
-          email: bnetEmail,
-          token: bnetOtp,
-          type: 'magiclink',
-        });
-        window.history.replaceState({}, '', '/dashboard');
-        if (!error && data.user) {
-          setUser(data.user);
-          loadDashboard(data.user.id);
-          return;
+      try {
+        if (bnetEmail && bnetOtp) {
+          const { data, error } = await supabase.auth.verifyOtp({
+            email: bnetEmail,
+            token: bnetOtp,
+            type: 'magiclink',
+          });
+          window.history.replaceState({}, '', '/dashboard');
+          if (error) {
+            flash(`Session-Login fehlgeschlagen: ${error.message}`);
+          } else if (data.user) {
+            setUser(data.user);
+            await loadDashboard(data.user.id);
+            return;
+          }
         }
-      }
 
-      const { data } = await supabase.auth.getUser();
-      if (data.user) {
-        setUser(data.user);
-        loadDashboard(data.user.id);
+        const { data } = await supabase.auth.getUser();
+        if (data.user) {
+          setUser(data.user);
+          await loadDashboard(data.user.id);
+        }
+      } finally {
+        setLoadingAuth(false);
       }
     }
 
@@ -114,10 +137,18 @@ export default function Dashboard() {
   }, []);
 
   async function loadDashboard(uid: string) {
-    const { data: prof } = await supabase.from('profiles').select('*').eq('id', uid).single();
+    const { data: prof } = await supabase
+      .from('profiles')
+      .select('*')
+      .eq('id', uid)
+      .single();
+
     const cookieTag = readCookie('bnet_battletag');
     if (prof && cookieTag && prof.battletag !== cookieTag) {
-      await supabase.from('profiles').update({ battletag: cookieTag }).eq('id', uid);
+      await supabase
+        .from('profiles')
+        .update({ battletag: cookieTag })
+        .eq('id', uid);
       prof.battletag = cookieTag;
     }
     setProfile(prof);
@@ -142,6 +173,8 @@ export default function Dashboard() {
         setCmsAbout(map.about_text || '');
         setCmsRaidTimes(map.raid_times || '');
       }
+    } else {
+      setApps([]);
     }
   }
 
@@ -152,7 +185,9 @@ export default function Dashboard() {
   function applyBnetCharacter(selectedKey: string) {
     const found = bnetChars.find((c) => `${c.n}|${c.r}` === selectedKey);
     if (!found) return;
-    const matchedClass = WOW_CLASSES.find((cls) => cls.toLowerCase() === found.c.toLowerCase());
+    const matchedClass = WOW_CLASSES.find(
+      (cls) => cls.toLowerCase() === found.c.toLowerCase()
+    );
     setNewChar((prev) => ({
       ...prev,
       name: found.n,
@@ -164,45 +199,94 @@ export default function Dashboard() {
 
   async function saveProfile(e: React.FormEvent) {
     e.preventDefault();
-    await supabase
+    if (!user || !profile) return;
+
+    const trimmedName = (profile.username || '').trim();
+    if (!trimmedName) {
+      flash('Anzeigename darf nicht leer sein.');
+      return;
+    }
+
+    const { data: updated, error } = await supabase
       .from('profiles')
       .update({
-        username: profile.username,
-        battletag: profile.battletag,
-        discord_tag: profile.discord_tag,
+        username: trimmedName,
+        battletag: profile.battletag || null,
+        discord_tag: profile.discord_tag || null,
       })
-      .eq('id', user.id);
+      .eq('id', user.id)
+      .select('*')
+      .single();
+
+    if (error) {
+      flash(`Profil speichern fehlgeschlagen: ${error.message}`);
+      return;
+    }
+
+    setProfile(updated);
     flash('Profil gespeichert!');
   }
 
   async function addCharacter(e: React.FormEvent) {
     e.preventDefault();
-    await supabase.from('characters').insert([{ ...newChar, user_id: user.id }]);
+    if (!user) return;
+    const { error } = await supabase
+      .from('characters')
+      .insert([{ ...newChar, user_id: user.id }]);
+    if (error) {
+      flash(`Charakter konnte nicht gespeichert werden: ${error.message}`);
+      return;
+    }
     setNewChar({ ...newChar, name: '', is_main: false });
-    loadDashboard(user.id);
+    await loadDashboard(user.id);
     flash('Charakter hinzugefügt!');
+  }
+
+  async function deleteCharacter(charId: string) {
+    if (!user) return;
+    const { error } = await supabase
+      .from('characters')
+      .delete()
+      .eq('id', charId);
+    if (error) {
+      flash(`Löschen fehlgeschlagen: ${error.message}`);
+      return;
+    }
+    await loadDashboard(user.id);
+    flash('Charakter entfernt.');
   }
 
   async function saveCms(e: React.FormEvent) {
     e.preventDefault();
-    await supabase.from('guild_cms').upsert([
+    const { error } = await supabase.from('guild_cms').upsert([
       { key: 'about_text', value: cmsAbout },
       { key: 'raid_times', value: cmsRaidTimes },
     ]);
+    if (error) {
+      flash(`CMS-Fehler: ${error.message}`);
+      return;
+    }
     flash('Startseiten-Inhalte aktualisiert!');
   }
 
   async function createRaidEvent(e: React.FormEvent) {
     e.preventDefault();
     if (!newEvent.raid_date) return;
-    await supabase.from('raid_events').insert([newEvent]);
+    const { error } = await supabase.from('raid_events').insert([newEvent]);
+    if (error) {
+      flash(`Termin-Fehler: ${error.message}`);
+      return;
+    }
     setNewEvent({ title: 'Mythic Progress Raid', raid_date: '', difficulty: 'Mythic' });
     flash('Raid-Termin veröffentlicht!');
   }
 
-  function flash(text: string) {
-    setMsg(text);
-    setTimeout(() => setMsg(''), 4000);
+  if (loadingAuth) {
+    return (
+      <div className="min-h-screen bg-[#060913] text-slate-300 flex items-center justify-center p-6 text-sm">
+        Lade Battle.net-Session...
+      </div>
+    );
   }
 
   if (!user) {
@@ -255,9 +339,9 @@ export default function Dashboard() {
             </Link>
             <div>
               <h1 className="text-xl font-extrabold text-white flex items-center gap-2">
-                {profile?.username}
+                {profile?.username || user.user_metadata?.username || 'Mitglied'}
                 <span className="text-[11px] uppercase px-2 py-0.5 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-400/30 font-mono">
-                  {profile?.role}
+                  {profile?.role || 'member'}
                 </span>
               </h1>
               <p className="text-xs text-slate-400">
@@ -274,7 +358,13 @@ export default function Dashboard() {
               <Gamepad2 className="w-4 h-4" /> Charaktere neu laden
             </button>
             <button
-              onClick={() => supabase.auth.signOut().then(() => setUser(null))}
+              type="button"
+              onClick={() =>
+                supabase.auth.signOut().then(() => {
+                  setUser(null);
+                  setProfile(null);
+                })
+              }
               className="px-4 py-2 rounded-lg bg-slate-900 border border-slate-700 text-xs text-slate-300 hover:text-white"
             >
               Abmelden
@@ -445,13 +535,8 @@ export default function Dashboard() {
                 </div>
 
                 <button
-                  onClick={() =>
-                    supabase
-                      .from('characters')
-                      .delete()
-                      .eq('id', c.id)
-                      .then(() => loadDashboard(user.id))
-                  }
+                  type="button"
+                  onClick={() => deleteCharacter(c.id)}
                   className="p-2 text-slate-500 hover:text-red-400 transition"
                   title="Charakter löschen"
                 >
