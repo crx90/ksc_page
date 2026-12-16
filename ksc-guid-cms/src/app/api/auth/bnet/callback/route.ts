@@ -22,7 +22,6 @@ export async function GET(req: NextRequest) {
   const code = req.nextUrl.searchParams.get('code');
   const state = req.nextUrl.searchParams.get('state');
   const savedState = req.cookies.get('bnet_oauth_state')?.value;
-  const linkUserId = req.cookies.get('bnet_link_user_id')?.value;
 
   const dashboardUrl = new URL('/dashboard', req.nextUrl.origin);
 
@@ -43,7 +42,6 @@ export async function GET(req: NextRequest) {
   }
 
   try {
-    // 1. Access Token von Blizzard holen
     const basicAuth = Buffer.from(`${clientId}:${clientSecret}`).toString('base64');
     const tokenRes = await fetch('https://oauth.battle.net/token', {
       method: 'POST',
@@ -66,14 +64,13 @@ export async function GET(req: NextRequest) {
     const tokenData = await tokenRes.json();
     const accessToken: string = tokenData.access_token;
 
-    // 2. BattleTag über Userinfo abrufen
     const userInfoRes = await fetch('https://eu.api.blizzard.com/userinfo', {
       headers: { Authorization: `Bearer ${accessToken}` },
     });
     const userInfo = userInfoRes.ok ? await userInfoRes.json() : {};
     const battleTag: string | undefined = userInfo.battle_tag;
+    const bnetSub: string = String(userInfo.sub || battleTag || '').replace(/[^a-zA-Z0-9_-]/g, '_');
 
-    // 3. WoW-Charaktere (EU Retail Profile) laden
     const wowRes = await fetch(
       'https://eu.api.blizzard.com/profile/user/wow?namespace=profile-eu&locale=de_DE',
       {
@@ -81,18 +78,11 @@ export async function GET(req: NextRequest) {
       }
     );
 
-    const parsedChars: Array<{
-      n: string;
-      r: string;
-      c: string;
-      l: number;
-    }> = [];
-
+    const parsedChars: Array<{ n: string; r: string; c: string; l: number }> = [];
     if (wowRes.ok) {
       const wowData = await wowRes.json();
-      const accounts: Array<{ characters?: BnetCharacter[] }> = wowData.wow_accounts || [];
-      for (const acc of accounts) {
-        for (const c of acc.characters || []) {
+      for (const acc of wowData.wow_accounts || []) {
+        for (const c of (acc.characters || []) as BnetCharacter[]) {
           parsedChars.push({
             n: c.name,
             r: localizedName(c.realm?.name, c.realm?.slug || 'Blackmoore'),
@@ -103,27 +93,57 @@ export async function GET(req: NextRequest) {
       }
     }
 
-    // Höchste Level zuerst sortieren, damit Mains immer ganz oben stehen
     parsedChars.sort((a, b) => b.l - a.l);
-
-    // Sicherstellen, dass das Cookie unter 3500 Bytes bleibt (Browser-Limit ist 4096 Bytes)
     const compactChars: typeof parsedChars = [];
     for (const ch of parsedChars) {
       const candidate = [...compactChars, ch];
-      if (encodeURIComponent(JSON.stringify(candidate)).length > 3400) break;
+      if (encodeURIComponent(JSON.stringify(candidate)).length > 3200) break;
       compactChars.push(ch);
     }
 
-    // 4. BattleTag im Supabase-Profil speichern, falls User-ID vorhanden
     const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
     const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
 
-    if (battleTag && linkUserId && supabaseUrl && serviceRoleKey) {
+    if (bnetSub && supabaseUrl && serviceRoleKey) {
       const supabaseAdmin = createClient(supabaseUrl, serviceRoleKey);
-      await supabaseAdmin
-        .from('profiles')
-        .update({ battletag: battleTag })
-        .eq('id', linkUserId);
+      const syntheticEmail = `bnet_${bnetSub}@ksc.local`;
+
+      await supabaseAdmin.auth.admin.createUser({
+        email: syntheticEmail,
+        email_confirm: true,
+        user_metadata: {
+          username: battleTag || bnetSub,
+          battletag: battleTag || '',
+        },
+      });
+
+      const { data: linkData } = await supabaseAdmin.auth.admin.generateLink({
+        type: 'magiclink',
+        email: syntheticEmail,
+      });
+
+      const emailOtp = linkData?.properties?.email_otp;
+      if (emailOtp) {
+        dashboardUrl.searchParams.set('bnet_email', syntheticEmail);
+        dashboardUrl.searchParams.set('bnet_otp', emailOtp);
+      }
+
+      const { data: usersPage } = await supabaseAdmin.auth.admin.listUsers();
+      const matchedUser = usersPage?.users?.find((u) => u.email === syntheticEmail);
+      if (matchedUser?.id) {
+        await supabaseAdmin
+          .from('profiles')
+          .upsert(
+            [
+              {
+                id: matchedUser.id,
+                username: battleTag || bnetSub,
+                battletag: battleTag || null,
+              },
+            ],
+            { onConflict: 'id' }
+          );
+      }
     }
 
     const res = NextResponse.redirect(dashboardUrl.toString());
@@ -139,16 +159,12 @@ export async function GET(req: NextRequest) {
       });
     }
 
-    res.cookies.set(
-      'bnet_chars',
-      encodeURIComponent(JSON.stringify(compactChars)),
-      {
-        httpOnly: false,
-        sameSite: 'lax',
-        path: '/',
-        maxAge: 900,
-      }
-    );
+    res.cookies.set('bnet_chars', encodeURIComponent(JSON.stringify(compactChars)), {
+      httpOnly: false,
+      sameSite: 'lax',
+      path: '/',
+      maxAge: 900,
+    });
 
     return res;
   } catch {
